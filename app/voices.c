@@ -81,6 +81,8 @@ static void hit(uint32_t p) { sq_hit[p]++; }
 /* ------------------------------------------------------------------- FM6 --- */
 /* Felucca's factory patches, by TONE (PLAYER K3 for KEYS and MELODIST): F1..F8 */
 /* TONE (PLAYER K3) for KEYS and MELODIST: one shared pool of presets; the table is further down */
+#define NBASS 4                      /* the bass player's TONE: its own short list */
+static const char *const BASS_NAME[NBASS] = {"PLUCK", "SUB", "FM BASS", "REESE"};
 #define NPRE 16
 static const char *const PRE_NAME[NPRE] = {"KOTO", "PAD", "SOFT TINE", "PLUCK", "CHIP OST", "GLASS", "BOWED", "CHOIR", "BRASS",
                                            "ORGAN", "CELLO", "LOFI KEY", "TAPE PNO", "WURLI", "MUSIC BOX", "KALIMBA"};
@@ -222,34 +224,42 @@ static int fm6_part_block(fm6_part_t *P, uint32_t v, int32_t *out)
 }
 /* the presets: kind of sound, and what it needs (the pool of voices that plays the non-FM6 ones is further down) */
 enum { PK_FM6, PK_KOTO, PK_SV };
-enum { SV_CHIP, SV_GLASS, SV_BOWED, SV_CHOIR, SV_BRASS, SV_ORGAN, SV_CELLO, SV_LOFI, SV_TAPE, SV_WURLI, SV_MBOX, SV_KALI };
+enum { SV_SUB, SV_FMB, SV_REESE, SV_CHIP, SV_GLASS, SV_BOWED, SV_CHOIR, SV_BRASS, SV_ORGAN, SV_CELLO, SV_LOFI, SV_TAPE, SV_WURLI, SV_MBOX, SV_KALI };
 /* kind; a, b: FM6 patch and variant, or the Sillon-style voice; attack, decay (its 1/e time) and release times in seconds;
  * the filter's cutoff when open (Hz) and its damping; gain for the lead and kgain for the keys, both matched by measurement
- * so every preset is as loud as the others (the keys against PAD) */
-typedef struct { uint8_t kind, a, b; float atk, dec, rel, cut, q, gain, kgain; } preset_t;
+ * so every preset is as loud as the others (the keys against PAD); ktr: semitones the keys play it higher */
+typedef struct { uint8_t kind, a, b; float atk, dec, rel, cut, q, gain, kgain; int8_t ktr; } preset_t;
 static const preset_t PRE[NPRE] = {
-    {PK_KOTO, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.25f, 1.93f},
-    {PK_FM6, 4, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.14f, 1.00f},               /* Felucca's PAD */
-    {PK_FM6, 0, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.48f, 0.66f},               /* Felucca's TINE EP, softened */
-    {PK_FM6, 7, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.62f, 2.00f},               /* Felucca's PLUCK */
-    {PK_SV, SV_CHIP,  0, 0.005f, 0.78f, 0.06f, 1500.0f, 0.82f, 1.26f, 1.78f},
-    {PK_SV, SV_GLASS, 0, 0.14f,  2.40f, 0.35f, 3000.0f, 0.82f, 0.92f, 1.01f},
-    {PK_SV, SV_BOWED, 0, 0.14f,  2.80f, 0.40f, 1300.0f, 0.65f, 1.15f, 1.19f},
-    {PK_SV, SV_CHOIR, 0, 0.12f,  2.80f, 0.40f, 1800.0f, 0.82f, 0.76f, 0.84f},
-    {PK_SV, SV_BRASS, 0, 0.085f, 2.40f, 0.30f, 1400.0f, 0.82f, 1.04f, 1.20f},
-    {PK_SV, SV_ORGAN, 0, 0.14f,  3.00f, 0.25f, 2000.0f, 0.82f, 0.79f, 0.81f},
-    {PK_SV, SV_CELLO, 0, 0.14f,  2.60f, 0.40f, 1200.0f, 0.82f, 1.12f, 1.23f},
-    {PK_SV, SV_LOFI,  0, 0.005f, 1.00f, 0.12f, 1800.0f, 0.82f, 0.72f, 1.08f},
-    {PK_SV, SV_TAPE,  0, 0.005f, 1.10f, 0.15f, 1800.0f, 0.82f, 0.72f, 1.07f},
-    {PK_SV, SV_WURLI, 0, 0.005f, 1.00f, 0.12f, 2200.0f, 0.82f, 0.94f, 1.36f},
-    {PK_SV, SV_MBOX,  0, 0.005f, 0.80f, 0.10f, 2600.0f, 0.82f, 0.86f, 1.27f},
-    {PK_SV, SV_KALI,  0, 0.005f, 0.55f, 0.10f, 2200.0f, 0.82f, 1.07f, 1.74f},
+    {PK_KOTO, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.25f, 1.93f, 0},
+    {PK_FM6, 4, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.14f, 1.00f, 0},               /* Felucca's PAD */
+    {PK_FM6, 0, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.48f, 0.66f, 0},               /* Felucca's TINE EP, softened */
+    {PK_FM6, 7, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.62f, 2.00f, 0},               /* Felucca's PLUCK */
+    {PK_SV, SV_CHIP,  0, 0.005f, 0.78f, 0.06f, 1500.0f, 0.82f, 1.26f, 1.78f, 0},
+    {PK_SV, SV_GLASS, 0, 0.14f,  2.40f, 0.35f, 3000.0f, 0.82f, 0.92f, 1.01f, 12},
+    {PK_SV, SV_BOWED, 0, 0.14f,  2.80f, 0.40f, 1300.0f, 0.65f, 1.15f, 1.19f, 0},
+    {PK_SV, SV_CHOIR, 0, 0.12f,  2.80f, 0.40f, 1800.0f, 0.82f, 0.76f, 0.84f, 0},
+    {PK_SV, SV_BRASS, 0, 0.085f, 2.40f, 0.30f, 1400.0f, 0.82f, 1.04f, 1.20f, 0},
+    {PK_SV, SV_ORGAN, 0, 0.14f,  3.00f, 0.25f, 2000.0f, 0.82f, 0.79f, 0.81f, 0},
+    {PK_SV, SV_CELLO, 0, 0.14f,  2.60f, 0.40f, 1200.0f, 0.82f, 1.12f, 1.23f, 0},
+    {PK_SV, SV_LOFI,  0, 0.005f, 1.00f, 0.12f, 1800.0f, 0.82f, 0.72f, 1.08f, 0},
+    {PK_SV, SV_TAPE,  0, 0.005f, 1.10f, 0.15f, 1800.0f, 0.82f, 0.72f, 1.07f, 0},
+    {PK_SV, SV_WURLI, 0, 0.005f, 1.00f, 0.12f, 2200.0f, 0.82f, 0.94f, 1.36f, 0},
+    {PK_SV, SV_MBOX,  0, 0.005f, 0.80f, 0.10f, 2600.0f, 0.82f, 0.86f, 1.27f, 0},
+    {PK_SV, SV_KALI,  0, 0.005f, 0.55f, 0.10f, 2200.0f, 0.82f, 1.07f, 1.74f, 0},
 };
 static const preset_t *part_preset(uint32_t part)
 {
     int32_t k = pval[2u + part][2];
     return &PRE[k < 0 ? 0 : k >= NPRE ? NPRE - 1 : k];
 }
+/* the bass player's presets: 0 is Quartic's own plucked sine (played by the code in the render); the others, after Sillon's bass
+ * voices, play through the voice pool's ninth voice */
+static const preset_t BPRE[NBASS] = {
+    {255, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0},
+    {PK_SV, SV_SUB,   0, 0.005f, 1.00f, 0.08f,  900.0f, 0.82f, 0.56f, 1.0f, 12},
+    {PK_SV, SV_FMB,   0, 0.003f, 0.70f, 0.06f, 1800.0f, 0.82f, 0.60f, 1.0f, 0},
+    {PK_SV, SV_REESE, 0, 0.010f, 1.20f, 0.10f,  600.0f, 0.82f, 0.62f, 1.0f, 12},
+};
 static float fm6_bl[32], fm6_br[32], fm6_ml[32], fm6_mr[32];   /* this block's keys and melodist, left and right */
 static const float FM6_KEYS_G = 1.0f / 16777216.0f * 0.5f, FM6_MEL_G = 1.0f / 16777216.0f * 0.5f;   /* Q24 -> 1.0 */
 static void fm6_chunk(void)
@@ -296,7 +306,7 @@ typedef struct {
     int32_t n, pos;
     uint8_t live, rel, kind, sv;
 } uv_t;
-#define UV_N 8                               /* 0..3 KEYS, 4..7 MELODIST */
+#define UV_N 9                               /* 0..3 KEYS, 4..7 MELODIST, 8 the bass */
 static uv_t UV[UV_N];
 static float ksbuf[UV_N][512] PLAT_POOL;     /* the plucked strings' delay lines (they live in the pool) */
 static uint32_t ks_rng = 12345u;
@@ -315,6 +325,8 @@ static void uv_on(uint32_t v, const preset_t *p, float hz)
     u->ph1 = u->ph2 = u->ph3 = 0.0f;
     u->inc = hz * (1.0f / QSR);
     u->gain = v >= 4u ? p->gain : p->kgain;
+    if ((v < 4u || v == 8u) && p->ktr)
+        u->inc *= fm_exp2f((float)p->ktr * (1.0f / 12.0f));   /* the keys (and the sub basses) play this one higher */
     if (p->kind == PK_KOTO) {                /* a burst of softened noise round a delay line whose length sets the pitch */
         float d_len = QSR / hz, d, s = 0.0f, mean = 0.0f, pk = 0.0f;
         int32_t n = (int32_t)(d_len - 1.5f), i;
@@ -367,6 +379,20 @@ static float uv_tick(uint32_t v, uint32_t i)
     }
     vib = 1.0f;
     switch (u->sv) {
+    case SV_SUB:                             /* a sub sine under a saw */
+        u->ph1 += u->inc; u->ph2 += u->inc * 0.5f;
+        a = u->ph1 - (float)(int32_t)u->ph1;
+        sig = fm_tanhf((0.72f * sn(u->ph2) + 0.48f * (2.0f * a - 1.0f)) * 1.45f);
+        break;
+    case SV_FMB:                             /* a punchy two-operator FM bass: the bite fades fast */
+        u->ph1 += u->inc; u->ph2 += u->inc * 2.0f;
+        sig = fm_tanhf(sn(u->ph1 + sn(u->ph2) * ((0.35f + 1.85f * u->fenv * u->fenv) * 0.85f)) * 1.38f);
+        break;
+    case SV_REESE:                           /* two detuned saws over a sub sine */
+        u->ph1 += u->inc * 0.5f; u->ph2 += u->inc * 1.0085f; u->ph3 += u->inc * 0.9915f;
+        a = u->ph2 - (float)(int32_t)u->ph2; s1 = u->ph3 - (float)(int32_t)u->ph3;
+        sig = fm_tanhf((0.46f * (2.0f * a - 1.0f) + 0.46f * (2.0f * s1 - 1.0f) + 0.54f * sn(u->ph1)) * 1.42f);
+        break;
     case SV_CHIP:                            /* a 25 % pulse and a triangle an octave down */
         u->ph1 += u->inc; u->ph2 += u->inc * 0.5f;
         sig = 0.65f * (u->ph1 - (float)(int32_t)u->ph1 < 0.25f ? 1.08f : -0.36f) + 0.35f * (4.0f * fm_fabsf(u->ph2 - (float)(int32_t)u->ph2 - 0.5f) - 1.0f);
@@ -572,6 +598,8 @@ static void step_fire(void)
             V.bleft = e->len * (uint32_t)(QSR * 15.0f / tempo);
             V.bamp = 1.0f;                   /* a pluck: loud and bright at first, then it settles */
             V.bdrv = 1.0f;
+            if (pval[1][2] > 0)              /* another bass preset: the pool's ninth voice plays it */
+                uv_on(8u, &BPRE[pval[1][2] < NBASS ? pval[1][2] : 0], V.bf);
             hit(1);
         }
     }
@@ -690,9 +718,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 
         if (V.bleft) {                                           /* bass: a sine with a little third harmonic */
             V.bleft--;
-            V.benv += (1.0f - V.benv) * 0.02f;
-            V.bamp += (0.30f - V.bamp) * 0.00009f;
-            V.bdrv *= 0.99985f;
+            if (!V.bleft)
+                UV[8].rel = 1;                                   /* the pool voice lets go when the note's length is up */
+            if (pval[1][2] == 0) {
+                V.benv += (1.0f - V.benv) * 0.02f;
+                V.bamp += (0.30f - V.bamp) * 0.00009f;
+                V.bdrv *= 0.99985f;
+            }
         } else {
             V.benv -= V.benv * 0.0008f;
         }
@@ -707,6 +739,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 ba = (x / (1.0f + fm_fabsf(x)) * 0.9f + 0.28f * (2.0f * b * b - 1.0f)) * V.benv * V.bamp * 0.85f;
             }
         }
+        ba += uv_tick(8u, i);                                    /* the other bass presets, if one is chosen */
 
         if ((i & 31u) == 0u)
             fm6_chunk();

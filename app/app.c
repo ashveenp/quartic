@@ -144,7 +144,7 @@ static void model_defaults(void)
     for (i = 0; i < 4u; i++) {
         pval[i][0] = TALK[i];
         pval[i][1] = LOOSE[i];
-        pval[i][2] = i == 2u ? 1 : i == 3u ? 0 : PARAMS[S_PLAYER][2].def;   /* keys: PAD (1), melodist: KOTO (0) */
+        pval[i][2] = i == 2u ? 1 : i == 3u || i == 1u ? 0 : PARAMS[S_PLAYER][2].def;   /* bass: PLUCK, keys: PAD (1), melodist: KOTO (0) */
         pval[i][3] = PARAMS[S_PLAYER][3].def;
     }
     scr = S_HOME;
@@ -315,6 +315,8 @@ static void vtext(uint32_t s, uint32_t i, char *b, int shortname)   /* a paramet
         text_cat(b, MODE_NAME[v]);
     else if (s == S_SETUP && i == 3u)
         text_cat(b, v ? "6/4" : "4/4");
+    else if (s == S_PLAYER && i == 2u && pl == 1u)
+        text_cat(b, BASS_NAME[(uint32_t)v % NBASS]);   /* bass: its own short list */
     else if (s == S_PLAYER && i == 2u && pl >= 2u)
         text_cat(b, PRE_NAME[(uint32_t)v % NPRE]);   /* keys and melodist: TONE is one preset of the shared pool */
     else if (s == S_FORM && i < 2u)
@@ -488,6 +490,8 @@ static void knob_turn(uint32_t i, int32_t e)
     if (scr == S_FORM && i < 2u && (e >= 3 || e <= -3))
         step = e * 10;                       /* a fast turn: tens, so a seed can be set in a few turns */
     n = clamp((int32_t)*v + step, p->min, p->max);
+    if (scr == S_PLAYER && i == 2u && pl == 1u)
+        n = clamp(n, 0, NBASS - 1);          /* bass: TONE picks one of its presets */
     if (scr == S_PLAYER && i == 2u && pl >= 2u)
         n = clamp(n, 0, NPRE - 1);           /* keys and melodist: TONE picks a preset from the shared pool */
     if (scr == S_FORM && i < 2u)

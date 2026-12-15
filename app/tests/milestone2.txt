@@ -212,3 +212,14 @@ spin SELECT 1
 wait 30
 expect player 0
 expect val2 50
+# the bass has its own four presets (0..3), starting on PLUCK
+spin SELECT 1
+wait 30
+expect player 1
+expect val2 0
+spin K3 99
+wait 30
+expect val2 3
+spin K3 -99
+wait 30
+expect val2 0
