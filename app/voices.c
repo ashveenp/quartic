@@ -81,9 +81,10 @@ static void hit(uint32_t p) { sq_hit[p]++; }
 /* ------------------------------------------------------------------- FM6 --- */
 /* Felucca's factory patches, by TONE (PLAYER K3 for KEYS and MELODIST): F1..F8 */
 /* the melodist's TONE: Felucca's TINE EP (Ashveen's pick of the eight) and four gentler variants of it */
-#define MEL_NVAR 5
+#define MEL_NVAR 6
+#define MEL_CHIP 5                    /* TONE 5: the chip voice below */
 #define MEL_KS 3                      /* TONE 0..2 are the plucked-string voices below; 3 and 4 are FM6 patches */
-static const char *const MEL_NAME[MEL_NVAR] = {"KOTO", "KOTO LONG", "KOTO LOFI", "PLUCK", "SOFT TINE"};
+static const char *const MEL_NAME[MEL_NVAR] = {"KOTO", "KOTO LONG", "KOTO LOFI", "PLUCK", "SOFT TINE", "CHIP OST"};
 /* 128-byte packed record -> 155-byte voice (Felucca's eng_fm6.c fm6_unpack, fm6_max and fm6_sanitize, GPL-3.0-only) */
 static uint32_t fm6_max(uint32_t i)
 {
@@ -333,6 +334,7 @@ static float ks_tick(uint32_t v, uint32_t tone)
     return x * k->att;
 }
 
+static const float CHIP_G = 1.7f;                        /* the chip voice's level, matched to the other lead sounds */
 static const float KS_G = 2.3f;                         /* the string voice's level, matched to the other lead sounds */
 /* a delay on the lead, to blend it into the room: the left echo is a dotted eighth note later, the right an eighth later
  * (ping-pong feel), each repeat a little darker. The echoes are kept at an eighth of the sample rate (about 5.5 kHz), which is
@@ -381,6 +383,59 @@ static void dl_step(float in, float t1, float t2)
     dl_w = (dl_w + 1u) % DL_N;
     dl_acc = 0.0f;
 }
+/* CHIP OST: a chiptune lead after the voice of that name in Sillon (github.com/gtredlink/sillon, GPL-3.0-only): a 25 % pulse
+ * wave with a triangle an octave below, through a resonant low-pass that opens on each note and closes again, a 5 ms attack
+ * and a natural decay. Written anew here from its recipe; the settings are Sillon's mid-way ones (tone 60, decay 50). Two
+ * voices take turns, so a note rings on under the next. */
+typedef struct { float ph, ph2, inc, env, fenv, atk, lp, bp, fc; uint8_t live, rel; } chip_t;
+static chip_t CH[2];
+static uint32_t chip_last;
+static void chip_on(float hz)
+{
+    chip_t *c;
+    CH[chip_last & 1u].rel = 1;
+    chip_last++;
+    c = &CH[chip_last & 1u];
+    c->inc = hz * (1.0f / QSR);
+    c->ph = c->ph2 = 0.0f;
+    c->env = c->fenv = 1.0f; c->atk = 0.0f;
+    c->lp = c->bp = 0.0f; c->fc = 0.5f;
+    c->live = 1; c->rel = 0;
+}
+static float chip_tick(chip_t *c, uint32_t i)
+{
+    float sq, sub, sig, hp;
+    if (!c->live)
+        return 0.0f;
+    c->ph += c->inc;
+    if (c->ph >= 1.0f)
+        c->ph -= 1.0f;
+    c->ph2 += c->inc * 0.5f;
+    if (c->ph2 >= 1.0f)
+        c->ph2 -= 1.0f;
+    sq = c->ph < 0.25f ? 1.08f : -0.36f;                     /* a pulse that is zero on average */
+    sub = 4.0f * fm_fabsf(c->ph2 - 0.5f) - 1.0f;
+    sig = 0.65f * sq + 0.35f * sub;
+    if ((i & 31u) == 0u) {                                   /* the filter: 2.4 kHz open at tone 60, swept by the filter envelope */
+        float fc = 2400.0f * (0.35f + 2.2f * c->fenv);
+        fc = fc < 80.0f ? 80.0f : fc > 9000.0f ? 9000.0f : fc;
+        c->fc = 2.0f * fm_sinf(3.14159265f * fc * (1.0f / QSR));
+        c->fc = c->fc > 0.82f ? 0.82f : c->fc;
+    }
+    hp = sig - c->lp - 0.82f * c->bp;
+    c->bp += c->fc * hp;
+    c->lp += c->fc * c->bp;
+    c->bp = c->bp > 1.8f ? 1.8f : c->bp < -1.8f ? -1.8f : c->bp;
+    c->lp = c->lp > 1.8f ? 1.8f : c->lp < -1.8f ? -1.8f : c->lp;
+    if (c->atk < 1.0f)
+        c->atk += 1.0f / (0.005f * QSR);
+    c->env *= c->rel ? 0.99965f : 0.99997f;                   /* decay: about 0.8 s; once let go, about 60 ms faster */
+    c->fenv *= 0.99995f;
+    if (c->env < 0.0005f)
+        c->live = 0;
+    return c->lp * (c->atk > 1.0f ? 1.0f : c->atk) * c->env;
+}
+
 static void voices_release(void)             /* PLAY stopped: the sustained voices let go, the tails ring out */
 {
     uint32_t j;
@@ -391,6 +446,7 @@ static void voices_release(void)             /* PLAY stopped: the sustained voic
     }
     for (j = 0; j < KS_NV; j++)
         KS[j].rel = 1;
+    CH[0].rel = CH[1].rel = 1;
 }
 
 static struct { float acc; uint32_t st, ph; uint8_t was, mv; } sq;
@@ -457,6 +513,8 @@ static void step_fire(void)
             sq.mv ^= 1u;                     /* two voices take turns, so a note rings on under the next */
             if (pval[3][2] < MEL_KS) {
                 ks_on(sq.mv, midi_hz(60 + key + scale_semis(d + e->rel)), (uint32_t)pval[3][2]);
+            } else if (pval[3][2] == MEL_CHIP) {
+                chip_on(midi_hz(60 + key + scale_semis(d + e->rel)));
             } else {
                 fm6_part_on(&F_MEL, sq.mv, 60 + key + scale_semis(d + e->rel), 100);
                 fm6_part_off(&F_MEL, sq.mv ^ 1u);
@@ -575,6 +633,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             if (!V.mhold) {
                 fm6_part_off(&F_MEL, sq.mv);
                 KS[ks_last].rel = 1;
+                CH[chip_last & 1u].rel = 1;
             }
         }
         kl = fm6_bl[i & 31u];
@@ -594,6 +653,10 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             }
             ml += pval[3][2] == 2 ? kk : ks_rd;
             mr += pval[3][2] == 2 ? kk : ks_rd2;
+        } else if (pval[3][2] == MEL_CHIP) {                     /* the chip voice, its two voices panned a little apart */
+            float c0 = chip_tick(&CH[0], i), c1 = chip_tick(&CH[1], i);
+            ml += (c0 * 0.6f + c1 * 0.4f) * CHIP_G;
+            mr += (c0 * 0.4f + c1 * 0.6f) * CHIP_G;
         }
 
         {                                                        /* the lead's delay */
@@ -653,6 +716,7 @@ void app_panic(void)
     V.bleft = V.mhold = 0;
     for (j = 0; j < KS_NV; j++)
         KS[j].live = 0;
+    CH[0].live = CH[1].live = 0;
     for (j = 0; j < DL_N; j++)
         dly[j] = 0;
     dl_acc = dl_l0 = dl_l1 = dl_r0 = dl_r1 = dl_lp = 0.0f;
