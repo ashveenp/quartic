@@ -25,15 +25,17 @@ static const char *const DRUM_HAT[2][4] = {
     {"H.h.h.h.H.h.h.h.", "H.h.h.hhH.h.h.h.", "H.h.h.h.H.h.h.h.", "H.h.hhh.H.hhh.h."},
     {"H.h.h.H.h.h.H.h.h.H.h.h.", "H.h.h.H.h.hhH.h.h.H.h.h.", "H.h.h.H.h.h.H.h.h.H.h.h.", "H.h.hhH.h.hhH.h.h.H.hhh."},
 };
-/* the other three: notes as (bar, step, degree, length in steps); a degree is counted from the chord's root */
+/* the other three: notes as (bar, step, degree, length in steps); a degree is counted from the chord's root. The keys'
+ * chord is the degrees 0, 2, 3 and 6 of that root (a stack of fourths), so the bass and the melodist use only those:
+ * a note a step away from a held chord note grates. */
 typedef struct { uint8_t bar, step; int8_t rel; uint8_t len; } qev_t;
 static const qev_t BASS_EV[2][8] = {
-    {{0, 0, 0, 13}, {1, 0, 0, 11}, {1, 12, 4, 4}, {2, 0, 0, 8}, {2, 10, -3, 6}, {3, 0, 0, 10}, {3, 12, 4, 4}, {255, 0, 0, 0}},
-    {{0, 0, 0, 20}, {1, 0, 0, 12}, {1, 14, 4, 8}, {2, 0, 0, 10}, {2, 12, -3, 10}, {3, 0, 0, 16}, {3, 18, 4, 6}, {255, 0, 0, 0}},
+    {{0, 0, 0, 13}, {1, 0, 0, 11}, {1, 12, 3, 4}, {2, 0, 0, 8}, {2, 10, -4, 6}, {3, 0, 0, 10}, {3, 12, 3, 4}, {255, 0, 0, 0}},
+    {{0, 0, 0, 20}, {1, 0, 0, 12}, {1, 14, 3, 8}, {2, 0, 0, 10}, {2, 12, -4, 10}, {3, 0, 0, 16}, {3, 18, 3, 6}, {255, 0, 0, 0}},
 };
 static const qev_t MEL_EV[2][9] = {
-    {{0, 4, 4, 5}, {0, 10, 3, 4}, {1, 2, 2, 10}, {2, 6, 4, 3}, {2, 10, 5, 3}, {2, 14, 4, 2}, {3, 0, 3, 9}, {255, 0, 0, 0}, {255, 0, 0, 0}},
-    {{0, 6, 4, 6}, {0, 16, 3, 6}, {1, 4, 2, 14}, {2, 8, 4, 4}, {2, 14, 5, 4}, {2, 20, 4, 3}, {3, 0, 3, 14}, {255, 0, 0, 0}, {255, 0, 0, 0}},
+    {{0, 4, 3, 5}, {0, 10, 2, 4}, {1, 2, 0, 10}, {2, 6, 3, 3}, {2, 10, 6, 3}, {2, 14, 3, 2}, {3, 0, 2, 9}, {255, 0, 0, 0}, {255, 0, 0, 0}},
+    {{0, 6, 3, 6}, {0, 16, 2, 6}, {1, 4, 0, 14}, {2, 8, 3, 4}, {2, 14, 6, 4}, {2, 20, 3, 3}, {3, 0, 2, 14}, {255, 0, 0, 0}, {255, 0, 0, 0}},
 };
 static const int8_t CHORD_ROOT[4] = {0, 3, 0, 4};   /* the chord's root (a degree of the mode) in each 4-bar round */
 static const uint8_t SCALE[4][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 6, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10}, {0, 1, 3, 5, 7, 8, 10}};
@@ -280,7 +282,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         }
         if (V.me > 0.001f) {
             float m, vib;
-            V.mfc += (V.mf - V.mfc) * 0.003f;                    /* a short slide between notes */
+            V.mfc += (V.mf - V.mfc) * 0.015f;                    /* a short slide between notes */
             V.mage += 1.0f;
             V.mvib += 5.2f / QSR;
             if (V.mvib >= 1.0f)
