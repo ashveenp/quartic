@@ -55,6 +55,7 @@ static float noise(void)                     /* white noise, -1 .. 1 */
     rng_s ^= rng_s << 5;
     return (float)(int32_t)rng_s * (1.0f / 2147483648.0f);
 }
+static float soft(float x) { return x * (1.5f - 0.5f * x * x); }   /* a triangle (-1..1) rounded toward a sine */
 static float tri(float p) { return 4.0f * fm_fabsf(p - 0.5f) - 1.0f; }   /* a triangle from a phase 0..1 */
 
 static struct {
@@ -64,8 +65,8 @@ static struct {
     float bph, bf, benv, bamp, bdrv; uint32_t bleft;
     /* keys: four notes, a pair of slightly detuned oscillators each (left, right) */
     float kp[5][2], kfc[5], kft[5], kgate, kvol, klpl, klpr, klfo, knl;
-    /* melodist: a bell, FM with its modulator an octave up */
-    float mph, mf, me, mdec, mon, mlp; uint32_t mleft;
+    /* melodist: a soft breathy flute, a sine with a little second harmonic, vibrato that grows in, legato glide */
+    float mph, mf, mfc, me, mlp, mvib, mage, mbr; uint32_t mleft;
     /* the reverb: four delay lines */
     float rl[4][1900], rlp[4]; uint16_t ri[4];
 } V;
@@ -136,10 +137,10 @@ static void step_fire(void)
         if (e->bar == bar && e->step == s) {
             float secs = (float)e->len * 15.0f / tempo;
             V.mf = midi_hz(60 + key + scale_semis(d + e->rel));
-            V.mph = 0.0f;
-            V.me = 0.0001f;
-            V.mon = 1.0f;
-            V.mdec = fm_expf(-1.0f / (QSR * (secs > 0.45f ? secs : 0.45f)));
+            if (V.me < 0.01f)
+                V.mfc = V.mf;                /* from silence: no slide */
+            V.mleft = (uint32_t)(secs * QSR);
+            V.mage = 0.0f;
             hit(3);
         }
     }
@@ -151,7 +152,7 @@ static void step_fire(void)
 }
 
 /* the mix: how loud each voice is when its LEVEL is full, and how much of it goes to the reverb */
-static const float VGAIN[4] = {1.95f, 1.50f, 1.10f, 0.80f};
+static const float VGAIN[4] = {1.95f, 1.50f, 1.10f, 0.65f};
 static const float VSEND[4] = {0.30f, 0.10f, 0.75f, 0.55f};
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
@@ -253,41 +254,45 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 float f, w = tri(V.klfo + 0.2f * (float)j), a;
                 V.kfc[j] += (V.kft[j] - V.kfc[j]) * 0.0004f;
                 f = V.kfc[j] * (1.0f / QSR);
-                V.kp[j][0] += f * (0.996f + 0.0025f * w);
-                V.kp[j][1] += f * (1.004f - 0.0025f * w);
+                V.kp[j][0] += f * (0.998f + 0.0012f * w);
+                V.kp[j][1] += f * (1.002f - 0.0012f * w);
                 a = 0.8f + 0.2f * w;
                 if (V.kp[j][0] >= 1.0f) V.kp[j][0] -= 1.0f;
                 if (V.kp[j][1] >= 1.0f) V.kp[j][1] -= 1.0f;
-                kl += tri(V.kp[j][0]) * a;
-                kr += tri(V.kp[j][1]) * a;
+                kl += soft(tri(V.kp[j][0])) * a;
+                kr += soft(tri(V.kp[j][1])) * a;
             }
             V.knl += (nz - V.knl) * 0.05f;                       /* a little breath of noise, swelling with the swirl */
-            kl += V.knl * (0.12f + 0.08f * tri(V.klfo));
-            kr -= V.knl * (0.12f + 0.08f * tri(V.klfo + 0.5f));
-            cut = 0.15f + 0.07f * tri(V.klfo * 2.0f + 0.3f);     /* and the pad's brightness breathes */
+            kl += V.knl * (0.05f + 0.04f * tri(V.klfo));
+            kr -= V.knl * (0.05f + 0.04f * tri(V.klfo + 0.5f));
+            cut = 0.11f + 0.05f * tri(V.klfo * 2.0f + 0.3f);     /* and the pad's brightness breathes */
             V.klpl += (kl * 0.21f - V.klpl) * cut;
             V.klpr += (kr * 0.21f - V.klpr) * cut;
             kl = V.klpl * V.kvol;
             kr = V.klpr * V.kvol;
         }
 
-        if (V.mon > 0.5f) {                                      /* melodist: a bell, bright at first, then rounder */
-            float idx, m;
-            if (V.mon < 1.5f) {
-                V.me += 0.0016f;                                  /* a quick attack, then it only fades */
-                if (V.me >= 1.0f) { V.me = 1.0f; V.mon = 2.0f; }
-            } else {
-                V.me *= V.mdec;
-                if (V.me < 0.0008f)
-                    V.mon = 0.0f;
-            }
-            V.mph += V.mf * (1.0f / QSR);
+        if (V.mleft) {                                           /* melodist: breath in, hold, breath out */
+            V.mleft--;
+            V.me += (1.0f - V.me) * 0.0007f;
+        } else {
+            V.me -= V.me * 0.0003f;
+        }
+        if (V.me > 0.001f) {
+            float m, vib;
+            V.mfc += (V.mf - V.mfc) * 0.003f;                    /* a short slide between notes */
+            V.mage += 1.0f;
+            V.mvib += 5.2f / QSR;
+            if (V.mvib >= 1.0f)
+                V.mvib -= 1.0f;
+            vib = 1.0f + 0.006f * fm_minf(1.0f, V.mage * (1.0f / 20000.0f)) * tri(V.mvib);   /* vibrato, a few cents, after a moment */
+            V.mph += V.mfc * vib * (1.0f / QSR);
             if (V.mph >= 1.0f)
                 V.mph -= 1.0f;
-            idx = 0.22f * V.me * V.me;                           /* a gentle index: round, not glassy */
-            m = fm_sinf(V.mph * TWO_PI + idx * fm_sinf(V.mph * TWO_PI));
-            V.mlp += (m * V.me * 0.9f - V.mlp) * 0.08f;         /* and the top rolled off */
-            me = V.mlp;
+            m = fm_sinf(V.mph * TWO_PI) + 0.22f * fm_sinf(V.mph * 2.0f * TWO_PI);
+            V.mbr += (nz - V.mbr) * 0.08f;                       /* a touch of air */
+            V.mlp += ((m + V.mbr * 0.12f) * V.me - V.mlp) * 0.12f;
+            me = V.mlp * 0.8f;
         }
 
         outl = dr * lv[0] + ba * lv[1] + kl * lv[2] + me * lv[3] * 0.8f;
@@ -330,6 +335,6 @@ void app_panic(void)
     voice_note = -1;
     voice_level = 0.0f;
     sq_play = 0;
-    V.kenv = V.renv = V.henv = V.genv = V.benv = V.kvol = V.me = V.mon = 0.0f;
+    V.kenv = V.renv = V.henv = V.genv = V.benv = V.kvol = V.me = 0.0f;
     V.bleft = V.mleft = 0;
 }
