@@ -82,7 +82,8 @@ static void hit(uint32_t p) { sq_hit[p]++; }
 /* Felucca's factory patches, by TONE (PLAYER K3 for KEYS and MELODIST): F1..F8 */
 /* the melodist's TONE: Felucca's TINE EP (Ashveen's pick of the eight) and four gentler variants of it */
 #define MEL_NVAR 5
-static const char *const MEL_NAME[MEL_NVAR] = {"TINE EP", "SOFT TINE", "MELLOW TINE", "LONG TINE", "DEEP TINE"};
+#define MEL_KS 3                      /* TONE 0..2 are the plucked-string voices below; 3 and 4 are FM6 patches */
+static const char *const MEL_NAME[MEL_NVAR] = {"KOTO", "KOTO LONG", "KOTO LOFI", "PLUCK", "SOFT TINE"};
 /* 128-byte packed record -> 155-byte voice (Felucca's eng_fm6.c fm6_unpack, fm6_max and fm6_sanitize, GPL-3.0-only) */
 static uint32_t fm6_max(uint32_t i)
 {
@@ -239,7 +240,13 @@ static void fm6_chunk(void)
     for (i = 0; i < 32u; i++)
         fm6_bl[i] = fm6_br[i] = fm6_ml[i] = fm6_mr[i] = 0.0f;
     fm6_part_set(&F_KEYS, 4u, 0u);                           /* keys: PAD, locked */
-    fm6_part_set(&F_MEL, 0u, (uint32_t)pval[3][2]);          /* melodist: TINE EP and its variants */
+    {
+        uint32_t mt = (uint32_t)pval[3][2];
+        if (mt == 3u)
+            fm6_part_set(&F_MEL, 7u, 0u);                   /* Felucca's PLUCK, as authored */
+        else
+            fm6_part_set(&F_MEL, 0u, 1u);                   /* SOFT TINE (also the unused default for the string voices) */
+    }
     fm6_part_begin(&F_KEYS);
     fm6_part_begin(&F_MEL);
     for (j = 0; j < FM6_NV; j++) {
@@ -259,6 +266,66 @@ static void fm6_chunk(void)
 }
 
 
+/* the koto-like voice: a plucked string (Karplus-Strong). A burst of softened noise is fed round a short delay line whose
+ * length sets the pitch; each trip round loses a little of the top, which is how a plucked string rings and darkens.
+ * A first-order allpass tunes it between whole samples. Two strings take turns, so a note rings on under the next. */
+typedef struct { float buf[512]; int n, pos; float x1, x2, ax1, ay1, c, g, env; uint8_t live, rel; } ks_t;
+static ks_t KS[2];
+static uint32_t ks_rng = 12345u;
+static float ks_hold, ks_lp;
+static uint32_t ks_hc;
+static float ks_noise(void)
+{
+    ks_rng = ks_rng * 1664525u + 1013904223u;
+    return (float)(int32_t)ks_rng * (1.0f / 2147483648.0f);
+}
+static void ks_on(uint32_t v, float hz, uint32_t tone)
+{
+    ks_t *k = &KS[v & 1u];
+    float d_len = QSR / hz, d, s = 0.0f, mean = 0.0f, pk = 0.0f, a = tone == 1u ? 0.07f : 0.10f;   /* softer noise = rounder pluck */
+    int n = (int)(d_len - 1.5f), i;
+    n = n < 8 ? 8 : n > 510 ? 510 : n;
+    d = d_len - 1.0f - (float)n;
+    k->n = n; k->pos = 0; k->x1 = k->x2 = k->ax1 = k->ay1 = 0.0f;
+    k->c = (1.0f - d) / (1.0f + d);
+    k->g = tone == 1u ? 0.9991f : 0.9974f;                   /* how much each trip keeps: LONG rings longer */
+    for (i = 0; i < n; i++) {
+        s += (ks_noise() - s) * a;
+        k->buf[i] = s;
+        mean += s;
+    }
+    mean /= (float)n;
+    for (i = 0; i < n; i++) {
+        k->buf[i] -= mean;
+        pk = fm_fabsf(k->buf[i]) > pk ? fm_fabsf(k->buf[i]) : pk;
+    }
+    for (i = 0; i < n; i++)
+        k->buf[i] *= 0.9f / pk;                              /* every pluck starts equally strong, whatever the pitch */
+    k->env = 1.0f; k->live = 1; k->rel = 0;
+}
+static float ks_tick(uint32_t v, uint32_t tone)
+{
+    ks_t *k = &KS[v];
+    float x, lp, y;
+    if (!k->live)
+        return 0.0f;
+    x = k->buf[k->pos];
+    lp = 0.25f * x + 0.5f * k->x1 + 0.25f * k->x2;           /* the smoothing that darkens each trip: strong, so the sound is round */
+    k->x2 = k->x1;
+    k->x1 = x;
+    y = k->c * (lp - k->ay1) + k->ax1;
+    k->ax1 = lp; k->ay1 = y;
+    k->buf[k->pos] = y * (k->rel ? k->g * 0.95f : k->g);
+    if (++k->pos >= k->n)
+        k->pos = 0;
+    k->env += (fm_fabsf(x) - k->env) * 0.0005f;
+    if (k->env < 0.00002f)
+        k->live = 0;
+    (void)tone;
+    return x;
+}
+
+static const float KS_G = 1.8f;                         /* the string voice's level, matched to the other lead sounds */
 static void voices_release(void)             /* PLAY stopped: the sustained voices let go, the tails ring out */
 {
     uint32_t j;
@@ -267,6 +334,7 @@ static void voices_release(void)             /* PLAY stopped: the sustained voic
         fm6_part_off(&F_KEYS, j);
         fm6_part_off(&F_MEL, j);
     }
+    KS[0].rel = KS[1].rel = 1;
 }
 
 static struct { float acc; uint32_t st, ph; uint8_t was, mv; } sq;
@@ -331,8 +399,13 @@ static void step_fire(void)
         if (e->bar == bar && e->step == s) {
             float secs = (float)e->len * 15.0f / tempo;
             sq.mv ^= 1u;                     /* two voices take turns, so a note rings on under the next */
-            fm6_part_on(&F_MEL, sq.mv, 60 + key + scale_semis(d + e->rel), 100);
-            fm6_part_off(&F_MEL, sq.mv ^ 1u);
+            if (pval[3][2] < MEL_KS) {
+                ks_on(sq.mv, midi_hz(60 + key + scale_semis(d + e->rel)), (uint32_t)pval[3][2]);
+                KS[sq.mv ^ 1u].rel = 1;
+            } else {
+                fm6_part_on(&F_MEL, sq.mv, 60 + key + scale_semis(d + e->rel), 100);
+                fm6_part_off(&F_MEL, sq.mv ^ 1u);
+            }
             V.mhold = (uint32_t)(secs * QSR);
             hit(3);
         }
@@ -441,13 +514,26 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             fm6_chunk();
         if (V.mhold) {                                           /* the melodist's note is let go when it has been held its length */
             V.mhold--;
-            if (!V.mhold)
+            if (!V.mhold) {
                 fm6_part_off(&F_MEL, sq.mv);
+                KS[sq.mv].rel = 1;
+            }
         }
         kl = fm6_bl[i & 31u];
         kr = fm6_br[i & 31u];
         ml = fm6_ml[i & 31u];
         mr = fm6_mr[i & 31u];
+        if (pval[3][2] < MEL_KS) {                               /* the koto-like voice, two strings panned a little apart */
+            float k0 = ks_tick(0u, 0u), k1 = ks_tick(1u, 0u), kk = (k0 + k1) * KS_G;
+            if (pval[3][2] == 2) {                               /* LOFI: the rate dropped to a third and softened, like old tape or a cheap sampler */
+                if (ks_hc++ % 3u == 0u)
+                    ks_hold = kk;
+                ks_lp += (ks_hold - ks_lp) * 0.45f;
+                kk = ks_lp;
+            }
+            ml += kk * 0.8f + k0 * KS_G * 0.2f;
+            mr += kk * 0.8f + k1 * KS_G * 0.2f;
+        }
 
         outl = dr * lv[0] + ba * lv[1] + kl * lv[2] + ml * lv[3];
         outr = dr * lv[0] + ba * lv[1] + kr * lv[2] + mr * lv[3];
@@ -492,6 +578,7 @@ void app_panic(void)
     sq_play = 0;
     V.kenv = V.renv = V.henv = V.genv = V.benv = 0.0f;
     V.bleft = V.mhold = 0;
+    KS[0].live = KS[1].live = 0;
     for (j = 0; j < FM6_NV; j++) {
         F_KEYS.n[j].live = F_MEL.n[j].live = 0;
         F_KEYS.gate[j] = F_MEL.gate[j] = 0;
