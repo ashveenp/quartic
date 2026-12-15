@@ -42,12 +42,12 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
 
 1. **The human's role (decided 2026-12-15).** Conductor is primary: you steer the quartet with a few large gestures and never choose notes. Examples: more space (everyone thins out), build (tension rises slowly over a minute or two), melodist take it / step back, hush (a near-silent bar, only a pad or one bass note left). Rule-setter is secondary and lives on a setup screen visited before performing: key and mode, tempo range, seed. Ensemble member (you play the melodist on the keys) is parked for a later milestone, possibly as a mode where the melodist is muted and the keys play through to you.
 
-2. **Sound, and the four-knob rule (partly decided 2026-12-15).** No AGE, and no single big ROOM knob. Quartic has a ROOM screen, reached with the GLO button, that holds four parameters (reverb is one of them) describing the room the quartet plays in. General design principle, the quadratic archetype: every screen has exactly four knob parameters, one per knob K1 to K4. The four ROOM parameters are still to be confirmed (see the open list below).
+2. **Sound, and the four-knob rule (partly decided 2026-12-15).** No AGE, and no single big ROOM knob. Quartic has a ROOM screen, reached with the GLO button, that holds four parameters (reverb is one of them) describing the room the quartet plays in. General design principle, the quadratic archetype: every screen has exactly four knob parameters, one per knob K1 to K4. **Decided names (2026-12-15):** the four ROOM parameters, all shown as plain numbers: K1 ROOM (the reverb: from a small room with a short tail to a cathedral), K2 DISTANCE (how far back the quartet sits: close and dry to washed and soft), K3 MATTER (what the walls are made of: bright stone and glass to wool and curtains, so the highs fade and the room warms), K4 ORBIT (how the four players are spread across the stereo field: huddled in the middle to circling wide). An echo effect, if wanted, gets its own four-knob screen under the FX button.
 
 ## Open questions for milestone 0
 
 1. ~~What does the human control?~~ Decided, see above.
-2. Sound and the AGE idea: does Quartic have one global tone control like Pirogue's AGE? Something else (for example "room" or "distance")?
+2. ~~Sound and the AGE idea~~ Decided, see above (the ROOM screen).
 3. Time: fixed tempo and meter, or drifting and elastic? Odd meters? How loose is the ensemble timing (ECM-style rubato versus IDM grid)?
 4. Harmony: how much is generated (scales, modes, chord movement)? Which tonal language: modal, ambiguous, chromatic?
 5. Form: is there a shape over minutes (an arc of tension), or a continuous stream?
