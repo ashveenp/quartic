@@ -38,9 +38,13 @@ Same as Pirogue: M-VAVE FM-1, fm1-base, GPL-3.0-only, all sound synthesized, no 
 
 Each player has: a mood (sparse to busy), a role at the moment (lead, support, comp, rest), and a short memory of what the others just did. Every bar or half-bar each player picks its next move from rules and weighted dice. Examples of rules: when the melodist rests, keys may step forward; if drums get busy, bass thins out; after a long dense stretch, everyone drops to near silence for a bar; two players may echo one phrase.
 
+## Decisions (milestone 0)
+
+1. **The human's role (decided 2026-12-15).** Conductor is primary: you steer the quartet with a few large gestures and never choose notes. Examples: more space (everyone thins out), build (tension rises slowly over a minute or two), melodist take it / step back, hush (a near-silent bar, only a pad or one bass note left). Rule-setter is secondary and lives on a setup screen visited before performing: key and mode, tempo range, seed. Ensemble member (you play the melodist on the keys) is parked for a later milestone, possibly as a mode where the melodist is muted and the keys play through to you.
+
 ## Open questions for milestone 0
 
-1. What does the human control? Options: (a) conductor: steer density, mood, tension and who leads; (b) rule-setter: choose scale, meter, tempo and personalities, then listen; (c) ensemble member: you play the melodist on the keys and the other three respond. These can be combined; which is primary?
+1. ~~What does the human control?~~ Decided, see above.
 2. Sound and the AGE idea: does Quartic have one global tone control like Pirogue's AGE? Something else (for example "room" or "distance")?
 3. Time: fixed tempo and meter, or drifting and elastic? Odd meters? How loose is the ensemble timing (ECM-style rubato versus IDM grid)?
 4. Harmony: how much is generated (scales, modes, chord movement)? Which tonal language: modal, ambiguous, chromatic?
