@@ -341,27 +341,43 @@ static const float KS_G = 2.3f;                         /* the string voice's le
 #define DL_DEC 8u
 static int16_t dly[DL_N];
 static uint32_t dl_w, dl_c;
-static float dl_acc, dl_l0, dl_l1, dl_r0, dl_r1, dl_lp;
+static float dl_acc, dl_l0, dl_l1, dl_r0, dl_r1, dl_lp, dl_i1, dl_i2, dl_o1, dl_o2, dl_o3, dl_o4;
+/* the echoes are stored "companded": the square root of the level, so quiet repeats keep fine steps instead of being rounded
+ * to a few coarse ones (which sounded grainy and bit-crushed as a trail faded out) */
+static float dl_unpack(int16_t u)
+{
+    float x = (float)u * (1.0f / 32000.0f);
+    return (u < 0 ? -2.0f : 2.0f) * x * x;
+}
 static float dl_tap(float t)                                 /* the echo written t slots ago, between slots */
 {
     int32_t i0 = (int32_t)t, a, b;
-    float f = t - (float)i0;
+    float f = t - (float)i0, va, vb;
     a = ((int32_t)dl_w - i0 + 2 * DL_N) % DL_N;
     b = (a + DL_N - 1) % DL_N;
-    return ((float)dly[a] + ((float)dly[b] - (float)dly[a]) * f) * (1.0f / 8000.0f);
+    va = dl_unpack(dly[a]);
+    vb = dl_unpack(dly[b]);
+    return va + (vb - va) * f;
 }
 static void dl_step(float in, float t1, float t2)
 {
     float v;
-    dl_acc += in;
+    dl_i1 += (in - dl_i1) * 0.3f;                            /* two soft filters before the rate drops, so no high notes fold back as ringing */
+    dl_i2 += (dl_i1 - dl_i2) * 0.3f;
+    dl_acc += dl_i2;
     if (++dl_c < DL_DEC)
         return;
     dl_c = 0;
     dl_l0 = dl_l1; dl_l1 = dl_tap(t1);
     dl_r0 = dl_r1; dl_r1 = dl_tap(t2);
     dl_lp += (dl_l1 - dl_lp) * 0.6f;                         /* each repeat loses some top */
-    v = (dl_acc * (1.0f / (float)DL_DEC) + dl_lp * 0.45f) * 8000.0f;
-    dly[dl_w] = (int16_t)(v > 30000.0f ? 30000.0f : v < -30000.0f ? -30000.0f : v);
+    v = dl_acc * (1.0f / (float)DL_DEC) + dl_lp * 0.45f;
+    {
+        float m = v < 0.0f ? -v : v, u;
+        m = m > 2.0f ? 2.0f : m;
+        u = fm_sqrtf(m * 0.5f) * 32000.0f + 0.5f;
+        dly[dl_w] = (int16_t)(v < 0.0f ? -(int32_t)u : (int32_t)u);
+    }
     dl_w = (dl_w + 1u) % DL_N;
     dl_acc = 0.0f;
 }
@@ -584,8 +600,12 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             float fr;
             dl_step((ml + mr) * 0.5f, dl_t1, dl_t2);
             fr = (float)dl_c * (1.0f / (float)DL_DEC);
-            ml += (dl_l0 + (dl_l1 - dl_l0) * fr) * 0.55f;
-            mr += (dl_r0 + (dl_r1 - dl_r0) * fr) * 0.55f;
+            dl_o1 += ((dl_l0 + (dl_l1 - dl_l0) * fr) - dl_o1) * 0.35f;    /* and two after, to smooth the steps between slots */
+            dl_o2 += (dl_o1 - dl_o2) * 0.35f;
+            dl_o3 += ((dl_r0 + (dl_r1 - dl_r0) * fr) - dl_o3) * 0.35f;
+            dl_o4 += (dl_o3 - dl_o4) * 0.35f;
+            ml += dl_o2 * 0.55f;
+            mr += dl_o4 * 0.55f;
         }
 
         outl = dr * lv[0] + ba * lv[1] + kl * lv[2] + ml * lv[3];
@@ -636,6 +656,7 @@ void app_panic(void)
     for (j = 0; j < DL_N; j++)
         dly[j] = 0;
     dl_acc = dl_l0 = dl_l1 = dl_r0 = dl_r1 = dl_lp = 0.0f;
+    dl_i1 = dl_i2 = dl_o1 = dl_o2 = dl_o3 = dl_o4 = 0.0f;
     for (j = 0; j < FM6_NV; j++) {
         F_KEYS.n[j].live = F_MEL.n[j].live = 0;
         F_KEYS.gate[j] = F_MEL.gate[j] = 0;
