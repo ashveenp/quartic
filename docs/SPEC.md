@@ -44,11 +44,13 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
 
 2. **Sound, and the four-knob rule (partly decided 2026-12-15).** No AGE, and no single big ROOM knob. Quartic has a ROOM screen, reached with the GLO button, that holds four parameters (reverb is one of them) describing the room the quartet plays in. General design principle, the quadratic archetype: every screen has exactly four knob parameters, one per knob K1 to K4. **Decided names (2026-12-15):** the four ROOM parameters, all shown as plain numbers: K1 ROOM (the reverb: from a small room with a short tail to a cathedral), K2 DISTANCE (how far back the quartet sits: close and dry to washed and soft), K3 MATTER (what the walls are made of: bright stone and glass to wool and curtains, so the highs fade and the room warms), K4 ORBIT (how the four players are spread across the stereo field: huddled in the middle to circling wide). An echo effect, if wanted, gets its own four-knob screen under the FX button.
 
+3. **Time (decided 2026-12-15).** Meters 4 and 6 first; odd meters (5, 7, 9) in a later milestone. Tempo is set on the setup screen, with a slight slow drift of a few BPM on top. Looseness differs by player: the drums keep a fairly steady grid (glitchy percussion needs one to be glitchy against), bass and keys sit slightly behind or ahead of it by different amounts, and the melodist is the loosest. The pulse can dissolve into free time (drums drop out for a bar or two) on the conductor's space and hush gestures, then re-form.
+
 ## Open questions for milestone 0
 
 1. ~~What does the human control?~~ Decided, see above.
 2. ~~Sound and the AGE idea~~ Decided, see above (the ROOM screen).
-3. Time: fixed tempo and meter, or drifting and elastic? Odd meters? How loose is the ensemble timing (ECM-style rubato versus IDM grid)?
+3. ~~Time~~ Decided, see above.
 4. Harmony: how much is generated (scales, modes, chord movement)? Which tonal language: modal, ambiguous, chromatic?
 5. Form: is there a shape over minutes (an arc of tension), or a continuous stream?
 6. Memory: what is saved (a seed, a set of player settings, a recorded performance)?
