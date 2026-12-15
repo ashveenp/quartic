@@ -3,8 +3,8 @@
  * Copyright (C) 2026 Ashveen */
 /* Quartic, milestone 1 (the skeleton): the template's voice, keys, MIDI and settings, with Quartic's screens on top:
  * HOME (the four players), ROOM, SETUP, FORM, PLAYER and SAVE, each with four knob parameters (K1 to K4), in the ECM
- * look (black, white, gray, red). A quiet clock walks the ten-module form. No players yet: roles and activity on
- * HOME are placeholders. The values live in memory; SAVE still stores only the template's settings (octave, wave).
+ * look (black, white, gray, red). A quiet clock walks the ten-module form. Milestone 2 adds the four voices (voices.c),
+ * playing fixed test patterns on PLAY, with a small early reverb. The roles on HOME are still placeholders. The values live in memory; SAVE still stores only the template's settings (octave, wave).
  * Part of the unity build (device/unity.c, host/plat_host.c), after the platform: gfx.c and announce.c are in scope. */
 #include "fastmath.h"
 
@@ -61,34 +61,6 @@ static void midi_in(void)                    /* audio interrupt: the packets tha
     }
 }
 
-void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
-{
-    uint32_t i;
-    int32_t note = voice_note;
-    float target = note >= 0 ? 0.25f * voice_vel : 0.0f;
-    float inc = note >= 0 ? 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f : 0.0f;
-    float gain = (float)master_q12 / 4096.0f * 8300000.0f;   /* MASTER, read once a block */
-    midi_in();
-    for (i = 0; i < n; i++) {
-        float s;
-        voice_level += (target - voice_level) * 0.002f;          /* ~10 ms attack and release */
-        gain_now += (gain - gain_now) * 0.004f;                  /* ~5 ms: turning MASTER does not click */
-        voice_phase += inc;
-        if (voice_phase >= 1.0f)
-            voice_phase -= 1.0f;
-        s = set.wave ? 4.0f * fm_fabsf(voice_phase - 0.5f) - 1.0f : fm_sinf(voice_phase * 6.2831853f);
-        s *= voice_level * gain_now;
-        lr[2 * i] = (int32_t)s;
-        lr[2 * i + 1] = (int32_t)s;
-    }
-}
-
-void app_panic(void)
-{
-    voice_note = -1;
-    voice_level = 0.0f;
-}
-
 /* --------------------------------------------------------------- settings --- */
 static void settings_defaults(void)
 {
@@ -116,7 +88,7 @@ void app_init(void)
 /* Quartic's screens, each with four knob parameters (K1 to K4); the values live in memory (rooms are saved in a later milestone) */
 enum { S_HOME, S_ROOM, S_SETUP, S_FORM, S_PLAYER, S_SAVE, NSCR };
 static const char *const SCR_NAME[NSCR] = {"HOME", "ROOM", "SETUP", "FORM", "PLAYER", "SAVE"};
-static const char *const SCR_SOON[NSCR] = {"", "SOUND SOON", "", "SEED SOON", "VOICES SOON", "ROOMS SOON"};
+static const char *const SCR_SOON[NSCR] = {"", "K1 ONLY", "", "SEED SOON", "LEVEL ONLY", "ROOMS SOON"};
 static const uint8_t SCR_BTN[NSCR] = {B_HOME, B_GLO, B_SEL, B_SEQ, B_EDIT, B_SAVE};   /* the button that opens each */
 typedef struct {
     const char *name;
@@ -250,6 +222,8 @@ static uint32_t role_of(uint32_t p)          /* a player's role now: the module'
         r = p == lead - 1u ? R_LEAD : (r == R_LEAD ? R_SUPPORT : r);
     return r;
 }
+#include "voices.c"                      /* the four voices, the patterns and the reverb (milestone 2) */
+
 static uint32_t activity_of(uint32_t p)      /* how busy: 0..100 */
 {
     static const uint8_t BASE[4] = {80, 50, 35, 6};
@@ -488,6 +462,7 @@ static void play_toggle(void)
     uint32_t now = plat_ms();
     if (clk.play) {
         clk.play = 0;
+        sq_play = 0;
         app_say("STOP", "");
         return;
     }
@@ -497,6 +472,8 @@ static void play_toggle(void)
     clk.milli = 0;
     clk.frac = 0;
     clk.last_ms = now;
+    sq_restart = 1;                          /* the voices begin at bar 1 */
+    sq_play = 1;
     app_say("PLAY", "");
 }
 
@@ -844,6 +821,7 @@ void app_frame(void)
 {
     static uint32_t last_pct, lit_until, last_ble, last_midi, last_bar = 0xFFFFFFFFu;
     static int32_t last_note = -1;
+    static uint32_t hit_seen[4];
     uint32_t i, now = plat_ms(), pct = plat_master() * 100u / 4096u;
     input();
     if (clock_tick(now))
@@ -856,6 +834,12 @@ void app_frame(void)
         ui.flash_until[3] = now + 160u;
         ui.redraw = 1;
     }
+    for (i = 0; i < 4u; i++)                 /* a player's quadrant flashes when it plays a note */
+        if (sq_hit[i] != hit_seen[i]) {
+            hit_seen[i] = sq_hit[i];
+            ui.flash_until[i] = now + 160u;
+            ui.redraw = 1;
+        }
     last_note = voice_note;
     for (i = 0; i < 4u; i++)
         if (ui.flash_until[i] && now >= ui.flash_until[i]) {
@@ -943,6 +927,8 @@ int app_expect(const char *what, int *got)
         *got = val[S_FORM][0];
     else if (!strcmp(what, "seedB"))
         *got = val[S_FORM][1];
+    else if (!strncmp(what, "hit", 3))      /* hitN: notes player N has played since the start */
+        *got = (int)sq_hit[atoi(what + 3) & 3];
     else if (!strncmp(what, "val", 3))      /* valN: the showing screen's Nth value (K1 is 0) */
         *got = *vp(scr, (uint32_t)atoi(what + 3) & 3u);
     else if (!strncmp(what, "role", 4))     /* roleN: player N's role now (0 lead, 1 support, 2 comp, 3 rest) */

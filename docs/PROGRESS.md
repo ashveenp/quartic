@@ -1,6 +1,6 @@
 # Quartic: progress
 
-Last updated: 2026-12-15 (milestone 0 session).
+Last updated: 2026-12-15 (milestone 2 session).
 
 ## Scaffold: done
 
@@ -25,9 +25,20 @@ All eight open questions in `docs/SPEC.md` are decided: the human conducts the q
 - `words.tsv` has the new screen words.
 - Needed `scripts/cloud_setup.sh` this session (the AC79 SDK files were missing on the fresh machine); it finished with `cloud_setup: done`.
 
-## Next: milestone 2 (Four voices)
+## Milestone 2 (Four voices): built, 2026-12-15, waiting for Ashveen to listen
 
-Drums, bass, keys and melodist each make sound with fixed test patterns, and a simple early reverb. Begin with a plan and wait for Ashveen's go-ahead. Still to do later: odd meters, successor probabilities, testing the default form on ambient and IDM material, the PLAYER knob names (milestone 4), HOME's final knob mapping (milestone 5).
+- New file `app/voices.c` (GPL-3.0-only, written fresh, nothing ported from Felucca or Pirogue), included by `app.c`. It holds the four voices, the fixed patterns, a sample-counting clock and the early reverb. `app_render` and `app_panic` moved into it.
+- PLAY starts a render clock (sixteenth-note steps: 16 a bar in 4/4, 24 in 6/4) that loops a 4-bar pattern for each player. The chord changes every 4 bars through the roots 0, 3, 0, 4 of the mode; in the third bar one note of the keys moves a step. The form clock and the patterns are independent for now: the patterns ignore the modules (milestone 3).
+- Drums: soft sine kick with a fast pitch drop, rim (noise click over a short tone), closed hats (accented and soft), ghost taps. Bass: a warm sine with a little third harmonic, roots, a fifth, a fourth below. Keys: four notes stacked in fourths (open voicing), pairs of slightly detuned triangles left and right, darkened, slow swell, released a beat before the next chord. Melodist: an FM bell (modulator an octave up) in short phrases with gaps. The template's keys voice still plays from the keys.
+- Reverb: four short delay lines feeding each other, fixed settings. ROOM (GLO, K1) turns its size and amount; DISTANCE, MATTER and ORBIT still do nothing (milestone 4).
+- PLAYER screen: LEVEL (K4) works for each player; TALK, LOOSE, TONE do nothing yet. HOME's quadrants flash when that player plays a note.
+- Output is soft-limited. Measured here (host simulator, one voice at a time, default levels): drums peak -12 dBFS, bass -20, keys -16, melodist -17, all four together -12 with the room at its largest. Pitches checked by spectrum (bass D2 at 73 Hz, keys D G C F, melodist A5).
+- New test `app/tests/milestone2.txt` (each voice alone is audible and under -3 dBFS, all four never clip in 4/4 and 6/4 with the room up, silence before PLAY and after the tail). All five scripts pass. Firmware builds (RAM .data+.bss 58,740 B of 98,304); emulator builds. Nothing installed on hardware.
+- Not verified: the real chip's processing load. The simulator reports about 0.7 % of real time on this machine, which says little about the FM-1. The second core is not built in at all (`cpu2` is off), so the render runs on one core by construction; if the load is too high on the device, milestone 4 will need cheaper reverb or `cpu2`.
+
+## Next: milestone 3 (Listening)
+
+The players' state and the interplay rules: the first piece that evolves on its own. Begin with a plan and wait for Ashveen's go-ahead. Still to do later: odd meters, successor probabilities, testing the default form on ambient and IDM material, the PLAYER knob names (milestone 4), HOME's final knob mapping (milestone 5), DISTANCE, MATTER and ORBIT with the full reverb (milestone 4).
 
 ## Ashveen must do by hand
 

@@ -1,0 +1,181 @@
+# Quartic's checks for milestone 2: the four voices, their patterns, the reverb.
+#   app/build/host/quartic_host app/tests/milestone2.txt app/build/host
+wait 600
+# nothing plays until PLAY
+peakreset
+wait 1500
+expect peak_db_max -90
+expect hit0 0
+# the PLAYER screen: SELECT picks the player (DRUMS first), K4 is the level
+tap EDIT
+wait 30
+expect screen 4
+expect player 0
+expect val3 70
+
+# only the drums
+spin K4 -99
+spin K4 70
+spin SELECT 1
+spin K4 -99
+spin SELECT 1
+spin K4 -99
+spin SELECT 1
+spin K4 -99
+spin SELECT 1
+wait 30
+expect player 0
+tap PLAY
+wait 30
+expect play 1
+peakreset
+wav m2-drums.wav
+wait 12000
+wavstop
+expect peak_db_min -26
+expect peak_db_max -3
+tap PLAY
+wait 30
+expect play 0
+wait 15000
+
+expect hit0 >20
+expect hit1 >3
+expect hit2 >0
+expect hit3 >3
+
+# only the bass
+spin K4 -99
+spin SELECT 1
+spin K4 -99
+spin K4 70
+spin SELECT 1
+spin K4 -99
+spin SELECT 1
+spin K4 -99
+spin SELECT 1
+wait 30
+expect player 0
+tap PLAY
+wait 30
+expect play 1
+peakreset
+wav m2-bass.wav
+wait 12000
+wavstop
+expect peak_db_min -28
+expect peak_db_max -3
+tap PLAY
+wait 30
+expect play 0
+wait 15000
+
+# only the keys
+spin K4 -99
+spin SELECT 1
+spin K4 -99
+spin SELECT 1
+spin K4 -99
+spin K4 70
+spin SELECT 1
+spin K4 -99
+spin SELECT 1
+wait 30
+expect player 0
+tap PLAY
+wait 30
+expect play 1
+peakreset
+wav m2-keys.wav
+wait 12000
+wavstop
+expect peak_db_min -30
+expect peak_db_max -3
+tap PLAY
+wait 30
+expect play 0
+wait 15000
+
+# only the melodist
+spin K4 -99
+spin SELECT 1
+spin K4 -99
+spin SELECT 1
+spin K4 -99
+spin SELECT 1
+spin K4 -99
+spin K4 70
+spin SELECT 1
+wait 30
+expect player 0
+tap PLAY
+wait 30
+expect play 1
+peakreset
+wav m2-melodist.wav
+wait 12000
+wavstop
+expect peak_db_min -32
+expect peak_db_max -3
+tap PLAY
+wait 30
+expect play 0
+wait 15000
+
+# the reverb dies away once everything stops
+peakreset
+wait 3000
+expect peak_db_max -80
+
+# all four, the room turned up: it must not clip
+spin K4 -99
+spin K4 70
+spin SELECT 1
+spin K4 -99
+spin K4 70
+spin SELECT 1
+spin K4 -99
+spin K4 70
+spin SELECT 1
+spin K4 -99
+spin K4 70
+spin SELECT 1
+wait 30
+expect player 0
+tap GLO
+spin K1 59
+tap PLAY
+wait 30
+expect play 1
+peakreset
+wav m2-all.wav
+wait 20000
+wavstop
+expect peak_db_min -20
+expect peak_db_max -1
+tap PLAY
+wait 30
+expect play 0
+wait 15000
+
+# and in 6/4
+tap SEL
+spin K4 1
+wait 30
+tap PLAY
+wait 30
+expect play 1
+peakreset
+wav m2-six.wav
+wait 20000
+wavstop
+expect peak_db_min -20
+expect peak_db_max -1
+tap PLAY
+wait 30
+expect play 0
+wait 15000
+
+tap HOME
+wait 100
+shot m2-home.png
