@@ -48,13 +48,32 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
 
 4. **Harmony (decided 2026-12-15).** Modal and ambiguous, not chromatic. Modes to start: Dorian, Lydian, Aeolian, Phrygian. Keys play open voicings (3 or 4 notes, built from fourths and fifths, so they do not announce major or minor) and change only every several bars, often by one note moving a step. Bass mostly holds the root or a pedal tone. Ashveen picks the key and mode on the setup screen; the quartet generates the chord order, the melodist's phrases and the bass moves inside it. The conductor's build gesture may briefly borrow one note from outside the mode and then resolve it; nowhere else.
 
+5. **Form (decided 2026-12-15).** The quartet follows a slow arc of 10 module types, 160 bars in all, which is 8 minutes at the default tempo of 80 BPM in 4/4 (a bar lasts 3 seconds). Module lengths are defined in bars, so tempo and meter change the real length; a LENGTH knob (screen to be settled) scales the cycle. Each module has one natural successor, so the default progression is the chain of successors, starting from OPEN and looping back to it.
+
+| Module | What happens | Bars | Natural next |
+|---|---|---|---|
+| OPEN | Two players feel out the mode: a pad, a single bass note, maybe a few ghost taps. No beat yet. | 16 | THEME |
+| THEME | The melodist states a short motif (2 to 4 bars) and the quartet remembers it. Others support lightly. | 16 | VARIATION |
+| VARIATION | The motif comes back changed: shifted in rhythm, moved to another register, or played by a different player. | 16 | CALL & RESPONSE |
+| CALL & RESPONSE | Phrases pass between players in 2-bar exchanges; one asks, another answers, sometimes a third echoes. | 24 | FEATURE |
+| FEATURE | One player steps forward, the other three accompany; it rotates through drums, bass, keys and melodist. | 24 | SWELL |
+| SWELL | Everyone gets busier and louder; the borrowed note appears; ends in the peak (around bar 112, about 5.6 minutes). | 16 | STROLL |
+| STROLL | The release after the peak: loose, light, nobody leading, walking bass, brushed percussion. | 16 | HUSH |
+| HUSH | Near silence and free time; the pulse dissolves, only a pad or a single note remains. | 8 | REPRISE |
+| REPRISE | The theme returns, with everything that has happened since sitting behind it. | 16 | DRIFT |
+| DRIFT | Players drop out one by one and the room takes over. | 8 | OPEN |
+
+**The conductor and modules.** When Ashveen asks for a module, the current one finishes its phrase (the next 4-bar boundary), the requested one plays at its default length, and the quartet then follows that module's natural successor; it does not rejoin the default progression where it left off. Gestures map onto modules: build requests SWELL, hush requests HUSH, melodist take it requests a FEATURE for the melodist. More space is not a module: it lowers the density of whatever is playing.
+
+**To do later (not milestone 1):** some successors get probabilities, so the quartet sometimes takes a different branch (for example CALL & RESPONSE sometimes going to STROLL). Fixed successors first; dice once the basics work. Also to test: how the default progression fares with more ambient and IDM material, since the module names and shape lean jazz-like. The module names and the progression are working names and order, open to revision after listening.
+
 ## Open questions for milestone 0
 
 1. ~~What does the human control?~~ Decided, see above.
 2. ~~Sound and the AGE idea~~ Decided, see above (the ROOM screen).
 3. ~~Time~~ Decided, see above.
 4. ~~Harmony~~ Decided, see above.
-5. Form: is there a shape over minutes (an arc of tension), or a continuous stream?
+5. ~~Form~~ Decided, see above.
 6. Memory: what is saved (a seed, a set of player settings, a recorded performance)?
 7. How much of Pirogue's code (drum voices, mixing, effects) to port, given the GPL.
 8. Screens: what the 4 players' state looks like on the FM-1's display.
