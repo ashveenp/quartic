@@ -61,9 +61,9 @@ static struct {
     /* drums */
     float kph, kf, kenv, renv, rtone, rph, henv, hamp, genv, nlp, nbl;
     /* bass */
-    float bph, bf, benv; uint32_t bleft;
+    float bph, bf, benv, bamp, bdrv; uint32_t bleft;
     /* keys: four notes, a pair of slightly detuned oscillators each (left, right) */
-    float kp[5][2], kfc[5], kft[5], kgate, kvol, klpl, klpr;
+    float kp[5][2], kfc[5], kft[5], kgate, kvol, klpl, klpr, klfo, knl;
     /* melodist: a bell, FM with its modulator an octave up */
     float mph, mf, me, mdec, mon, mlp; uint32_t mleft;
     /* the reverb: four delay lines */
@@ -113,6 +113,8 @@ static void step_fire(void)
         if (e->bar == bar && e->step == s) {
             V.bf = midi_hz(36 + key + scale_semis(d + e->rel));
             V.bleft = e->len * (uint32_t)(QSR * 15.0f / tempo);
+            V.bamp = 1.0f;                   /* a pluck: loud and bright at first, then it settles */
+            V.bdrv = 1.0f;
             hit(1);
         }
     }
@@ -149,7 +151,7 @@ static void step_fire(void)
 }
 
 /* the mix: how loud each voice is when its LEVEL is full, and how much of it goes to the reverb */
-static const float VGAIN[4] = {1.95f, 0.80f, 1.10f, 1.35f};
+static const float VGAIN[4] = {1.95f, 1.50f, 1.10f, 0.80f};
 static const float VSEND[4] = {0.30f, 0.10f, 0.75f, 0.55f};
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
@@ -176,7 +178,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             voices_release();
     }
     for (i = 0; i < n; i++) {
-        float s, dr = 0.0f, ba = 0.0f, kl = 0.0f, kr = 0.0f, me = 0.0f, tpl, nz, send, wl, wr, outl, outr, t;
+        float s, dr = 0.0f, ba = 0.0f, kl = 0.0f, kr = 0.0f, me = 0.0f, tpl, nz, send, wl, wr, outl, outr;
         voice_level += (target - voice_level) * 0.002f;          /* ~10 ms attack and release */
         gain_now += (gain - gain_now) * 0.004f;                  /* ~5 ms: turning MASTER does not click */
         voice_phase += inc;
@@ -223,7 +225,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 
         if (V.bleft) {                                           /* bass: a sine with a little third harmonic */
             V.bleft--;
-            V.benv += (1.0f - V.benv) * 0.004f;
+            V.benv += (1.0f - V.benv) * 0.02f;
+            V.bamp += (0.30f - V.bamp) * 0.00009f;
+            V.bdrv *= 0.99985f;
         } else {
             V.benv -= V.benv * 0.0008f;
         }
@@ -234,26 +238,35 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 V.bph -= 1.0f;
             b = fm_sinf(V.bph * TWO_PI);
             {
-                float x = b * 2.2f;                              /* pushed into a soft clip: more overtones, so it carries on small speakers */
-                ba = (x / (1.0f + fm_fabsf(x)) * 0.9f + 0.28f * (2.0f * b * b - 1.0f)) * V.benv * 0.85f;
+                float x = b * (1.2f + 3.4f * V.bdrv);                              /* pushed into a soft clip: more overtones, so it carries on small speakers */
+                ba = (x / (1.0f + fm_fabsf(x)) * 0.9f + 0.28f * (2.0f * b * b - 1.0f)) * V.benv * V.bamp * 0.85f;
             }
         }
 
         V.kvol += ((V.kgate > 0.5f ? 1.0f : 0.0f) - V.kvol) * (V.kgate > 0.5f ? 0.00015f : 0.0001f);
         if (V.kvol > 0.0005f) {                                  /* keys: soft triangles, a pair per note, then darkened */
+            float cut;
+            V.klfo += 0.13f / QSR;                               /* a slow swirl: every note drifts in pitch and level on its own */
+            if (V.klfo >= 1.0f)
+                V.klfo -= 1.0f;
             for (j = 0; j < 5u; j++) {
-                float f;
+                float f, w = tri(V.klfo + 0.2f * (float)j), a;
                 V.kfc[j] += (V.kft[j] - V.kfc[j]) * 0.0004f;
                 f = V.kfc[j] * (1.0f / QSR);
-                V.kp[j][0] += f * 0.996f;
-                V.kp[j][1] += f * 1.004f;
+                V.kp[j][0] += f * (0.996f + 0.0025f * w);
+                V.kp[j][1] += f * (1.004f - 0.0025f * w);
+                a = 0.8f + 0.2f * w;
                 if (V.kp[j][0] >= 1.0f) V.kp[j][0] -= 1.0f;
                 if (V.kp[j][1] >= 1.0f) V.kp[j][1] -= 1.0f;
-                kl += tri(V.kp[j][0]);
-                kr += tri(V.kp[j][1]);
+                kl += tri(V.kp[j][0]) * a;
+                kr += tri(V.kp[j][1]) * a;
             }
-            V.klpl += (kl * 0.21f - V.klpl) * 0.18f;
-            V.klpr += (kr * 0.21f - V.klpr) * 0.18f;
+            V.knl += (nz - V.knl) * 0.05f;                       /* a little breath of noise, swelling with the swirl */
+            kl += V.knl * (0.12f + 0.08f * tri(V.klfo));
+            kr -= V.knl * (0.12f + 0.08f * tri(V.klfo + 0.5f));
+            cut = 0.15f + 0.07f * tri(V.klfo * 2.0f + 0.3f);     /* and the pad's brightness breathes */
+            V.klpl += (kl * 0.21f - V.klpl) * cut;
+            V.klpr += (kr * 0.21f - V.klpr) * cut;
             kl = V.klpl * V.kvol;
             kr = V.klpr * V.kvol;
         }
@@ -271,9 +284,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             V.mph += V.mf * (1.0f / QSR);
             if (V.mph >= 1.0f)
                 V.mph -= 1.0f;
-            idx = 0.45f * V.me * V.me;                           /* a gentle index: round, not glassy */
+            idx = 0.22f * V.me * V.me;                           /* a gentle index: round, not glassy */
             m = fm_sinf(V.mph * TWO_PI + idx * fm_sinf(V.mph * TWO_PI));
-            V.mlp += (m * V.me * 0.9f - V.mlp) * 0.14f;         /* and the top rolled off */
+            V.mlp += (m * V.me * 0.9f - V.mlp) * 0.08f;         /* and the top rolled off */
             me = V.mlp;
         }
 
