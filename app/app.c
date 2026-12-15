@@ -287,9 +287,9 @@ static struct {
 
 /* the look: ECM covers. Black, white, gray, and red as the only accent */
 #define Q_RED RGB(214, 32, 32)
-#define Q_G1 RGB(34, 34, 38)                 /* rules, resting frames */
-#define Q_G2 RGB(92, 92, 98)                 /* labels */
-#define Q_G3 RGB(170, 170, 176)              /* secondary text */
+#define Q_G1 RGB(58, 58, 64)                 /* rules, resting frames */
+#define Q_G2 RGB(138, 138, 144)                /* labels */
+#define Q_G3 RGB(204, 204, 210)              /* secondary text */
 static const uint16_t Q_FLASH = RGB(44, 44, 50);
 static const uint16_t Q_GLOW = RGB(46, 8, 8);   /* the leader's quadrant glows a faint red */
 
