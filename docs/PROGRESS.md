@@ -36,12 +36,13 @@ All eight open questions in `docs/SPEC.md` are decided: the human conducts the q
 - New test `app/tests/milestone2.txt` (each voice alone is audible and under -3 dBFS, all four never clip in 4/4 and 6/4 with the room up, silence before PLAY and after the tail). All five scripts pass. Firmware builds (RAM .data+.bss 58,740 B of 98,304); emulator builds. Nothing installed on hardware.
 - Not verified: the real chip's processing load. The simulator reports about 0.7 % of real time on this machine, which says little about the FM-1. The second core is not built in at all (`cpu2` is off), so the render runs on one core by construction; if the load is too high on the device, milestone 4 will need cheaper reverb or `cpu2`.
 
-### Milestone 2, round 2: physical models from Felucca (2026-12-15)
+### Milestone 2, rounds 2 and 3: a classic jazz combo as the reference (2026-12-15)
 
-- Ashveen found the lead too bright, harsh and clashing, and the pad reedy and lacking texture. Two changes: the melody and bass now use only the chord's own notes (degrees 0, 2, 3 and 6 of the chord root; the other degrees sat a step from held pad notes), and Felucca's physical models were ported (`app/phys_dsp.c`, copied unchanged, MIT, listed in `LICENSING.md`; only the MODAL and STRING models are used, glued in `voices.c`).
-- TONE on the PLAYER screen (K3) now works for KEYS and MELODIST, four sounds each (0..3, default 1). Lead: BREATH (the synth flute), KALIMBA, MARIMBA, BOWED. Pad: SOFT (the synth pad), BOWED, DRONE, METAL; the models play the four chord notes under or instead of the synth pad. Drums and bass: TONE does nothing yet (still 0..99).
-- Level-matched here by measurement (solo rms about -29 dBFS for the lead, about -27 for the pad), not by ear: which TONE sounds best is for Ashveen to say.
-- Cost: the models run in 32-sample blocks. The simulator's reading is about 1 % of real time here, which says little about the FM-1; Felucca's own code is integer-only because the chip has no FPU, so Quartic's float voices (voices.c) are the likelier load problem on hardware and have not been measured there.
+- Ashveen found the first synth voices, then the guessed physical-model sounds, meh (drums good, bass ok). New direction: imitate familiar instruments, to judge the engine against sounds everyone knows. `app/voices.c` was rewritten: acoustic drums (feathered kick with a beater click, brushed ghost notes, cross-stick, pedal hi-hat chick on 2 and 4, a swung ride cymbal from six inharmonic squares and noise), a double bass walking in quarter notes (Felucca's plucked-string model), a piano comping short stabs of the quartal chord (a stiff struck-string model; notes ring and fade, nothing sustains), and a vibraphone with a 4.6 Hz motor tremolo (Felucca's tuned-bar model, two voices alternating so notes ring on). The beat is swung (the second eighth falls two thirds into the beat) and the tempo stays at the SETUP value (80 by default).
+- The melody and bass use only the chord's own notes, so nothing a step away from a held chord note.
+- `app/phys_dsp.c` is Felucca's file, copied unchanged (MIT; `LICENSING.md`). The TONE experiment (four physical-model sounds per player) was dropped with the old voices.
+- Levels were set by measurement (solo peaks about -14 dBFS, the ceiling is -12), not by ear.
+- Not verified: the sound itself (never heard by me); the chip's load. Felucca's code is integer-only because the FM-1 has no floating-point unit, while Quartic's drums, mixer and reverb use floats: the likelier load problem on hardware, untested there.
 
 ## Next: milestone 3 (Listening)
 

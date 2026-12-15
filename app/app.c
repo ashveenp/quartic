@@ -88,7 +88,7 @@ void app_init(void)
 /* Quartic's screens, each with four knob parameters (K1 to K4); the values live in memory (rooms are saved in a later milestone) */
 enum { S_HOME, S_ROOM, S_SETUP, S_FORM, S_PLAYER, S_SAVE, NSCR };
 static const char *const SCR_NAME[NSCR] = {"HOME", "ROOM", "SETUP", "FORM", "PLAYER", "SAVE"};
-static const char *const SCR_SOON[NSCR] = {"", "K1 ONLY", "", "SEED SOON", "LEVEL, TONE", "ROOMS SOON"};
+static const char *const SCR_SOON[NSCR] = {"", "K1 ONLY", "", "SEED SOON", "LEVEL ONLY", "ROOMS SOON"};
 static const uint8_t SCR_BTN[NSCR] = {B_HOME, B_GLO, B_SEL, B_SEQ, B_EDIT, B_SAVE};   /* the button that opens each */
 typedef struct {
     const char *name;
@@ -144,7 +144,7 @@ static void model_defaults(void)
     for (i = 0; i < 4u; i++) {
         pval[i][0] = TALK[i];
         pval[i][1] = LOOSE[i];
-        pval[i][2] = i >= 2u ? 1 : PARAMS[S_PLAYER][2].def;   /* keys, melodist: TONE 1 of 4 */
+        pval[i][2] = PARAMS[S_PLAYER][2].def;
         pval[i][3] = PARAMS[S_PLAYER][3].def;
     }
     scr = S_HOME;
@@ -315,8 +315,6 @@ static void vtext(uint32_t s, uint32_t i, char *b, int shortname)   /* a paramet
         text_cat(b, MODE_NAME[v]);
     else if (s == S_SETUP && i == 3u)
         text_cat(b, v ? "6/4" : "4/4");
-    else if (s == S_PLAYER && i == 2u && pl >= 2u)
-        text_cat(b, pl == 2u ? PAD_TONE[v & 3] : LEAD_TONE[v & 3]);
     else if (s == S_FORM && i < 2u)
         pad4_text(v, b);
     else if (s == S_FORM && i == 2u) {
@@ -488,8 +486,6 @@ static void knob_turn(uint32_t i, int32_t e)
     if (scr == S_FORM && i < 2u && (e >= 3 || e <= -3))
         step = e * 10;                       /* a fast turn: tens, so a seed can be set in a few turns */
     n = clamp((int32_t)*v + step, p->min, p->max);
-    if (scr == S_PLAYER && i == 2u && pl >= 2u)
-        n = clamp(n, 0, 3);                  /* keys and melodist: TONE picks one of four sounds */
     if (scr == S_FORM && i < 2u)
         seed_rolled = 0;                     /* a typed seed stays */
     *v = (int16_t)n;

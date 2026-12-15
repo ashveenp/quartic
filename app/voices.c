@@ -1,14 +1,20 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Ashveen */
-/* Quartic, milestone 2: the four voices (drums, bass, keys, melodist), played from fixed test patterns by a clock that
- * counts audio samples, and a small early reverb. Written fresh for Quartic (nothing ported). Part of app.c's unity
- * build: included after the model (val, pval) and the template's one voice (voice_note) are in scope.
+/* Quartic, milestone 2: the four voices, played from fixed test patterns by a clock that counts audio samples, and a
+ * small early reverb. This round the voices imitate a classic jazz combo, to judge Quartic's engine against sounds
+ * everyone knows: acoustic drums (feathered kick, brushed ghost notes, cross-stick, pedal hi-hat chick, swung ride
+ * cymbal), a double bass walking in quarter notes, a piano comping stabs of an open chord in fourths (a piano cannot
+ * sustain: its notes ring and fade), and a vibraphone with its motor tremolo playing the melody. The bass, piano and
+ * vibraphone are Felucca's physical models (phys_dsp.c, MIT; see LICENSING.md): a plucked or struck string, and a
+ * struck tuned bar. The drums and the reverb are written for Quartic. Part of app.c's unity build: included after the
+ * model (val, pval) and the template's one voice (voice_note) are in scope.
  *
- * The render clock: 16 steps to a bar in 4/4, 24 in 6/4 (steps are sixteenth notes), patterns of 4 bars that loop.
- * Everything here runs in the audio interrupt: no screen work, no waiting. The screen side sets sq_play and
- * sq_restart, and reads sq_hit (one counter per player, up one for each note) to flash HOME's quadrants. */
+ * The render clock: 16 steps to a bar in 4/4, 24 in 6/4 (the steps are sixteenth notes), patterns of 4 bars that loop;
+ * the beat is swung (the second eighth of each beat falls two thirds of the way through it). Everything here runs in
+ * the audio interrupt: no screen work, no waiting. The screen side sets sq_play and sq_restart, and reads sq_hit (one
+ * counter per player, up one for each note) to flash HOME's quadrants. */
 
-#include "phys_dsp.c"                      /* DaisySP's physical models in integer C, from Felucca (MIT; see LICENSING.md) */
+#include "phys_dsp.c"                      /* DaisySP's physical models in integer C, from Felucca (MIT) */
 
 #define QSR 44100.0f
 #define TWO_PI 6.2831853f
@@ -18,29 +24,40 @@ static volatile uint8_t sq_restart;          /* PLAY was just pressed: begin at 
 static volatile uint32_t sq_hit[4];          /* notes played so far, per player */
 
 /* ----------------------------------------------------------------- patterns --- */
-/* drums: per bar, a low layer (k kick, r rim, g ghost tap) and a hat layer (H accent, h soft); 16 or 24 steps a bar */
+/* drums, per bar: a low layer (k feathered kick, c hi-hat chick, g brush ghost note, r cross-stick) and the ride
+ * cymbal (H accent, h soft); 16 or 24 steps a bar. The beat is swung: steps 0 and 2 of every four are the eighths. */
 static const char *const DRUM_LOW[2][4] = {
-    {"k..g..r...kg..r.", "k..g..r...k...r.", "k..g..r...kg..r.", "k..g..r...k.gg.r"},
-    {"k..g..r...g.k.....r..g..", "k..g..r...g.k.....r.....", "k..g..r...g.k.....r..g..", "k..g..r...g.k..g..r.g.gr"},
+    {"k..gc...k...c...", "k...c...k..gc...", "k...c..gk...c...", "k...c...k.r.c.g."},
+    {"k...c...k...c...k...c...", "k...c..gk...c...k...c...", "k...c...k..gc...k...c...",
+     "k...c...k...c..gk.r.c..."},
 };
-static const char *const DRUM_HAT[2][4] = {
-    {"H.h.h.h.H.h.h.h.", "H.h.h.hhH.h.h.h.", "H.h.h.h.H.h.h.h.", "H.h.hhh.H.hhh.h."},
-    {"H.h.h.H.h.h.H.h.h.H.h.h.", "H.h.h.H.h.hhH.h.h.H.h.h.", "H.h.h.H.h.h.H.h.h.H.h.h.", "H.h.hhH.h.hhH.h.h.H.hhh."},
+static const char *const DRUM_RIDE[2][4] = {
+    {"H...H.h.H...H.h.", "H...H.h.h...H.h.", "H...H.h.H...H.h.", "H...H...H...H.h."},
+    {"H...H.h.H...H.h.H...H.h.", "H...H.h.h...H.h.H...H.h.", "H...H.h.H...H.h.h...H.h.",
+     "H...H...H...H.h.H...H.h."},
 };
-/* the other three: notes as (bar, step, degree, length in steps); a degree is counted from the chord's root. The keys'
- * chord is the degrees 0, 2, 3 and 6 of that root (a stack of fourths), so the bass and the melodist use only those:
- * a note a step away from a held chord note grates. */
+/* the bass walks in quarter notes: degrees of the chord's root (a step is the next note of the mode) */
+static const int8_t WALK[2][4][6] = {
+    {{0, 2, 3, 4}, {4, 3, 2, -1}, {0, 2, 3, 2}, {4, 3, 2, 0}},
+    {{0, 2, 3, 4, 3, 2}, {4, 3, 2, 3, 2, -1}, {0, 2, 3, 2, 3, 4}, {4, 3, 2, 3, 2, 0}},
+};
+/* the piano's stabs and the vibraphone's notes: (bar, step, degree, length in steps; the piano's degree is unused). The
+ * keys' chord is the degrees 0, 2, 3 and 6 of the root (a stack of fourths), and the vibraphone uses only those: a note a
+ * step from a held chord note grates. */
 typedef struct { uint8_t bar, step; int8_t rel; uint8_t len; } qev_t;
-static const qev_t BASS_EV[2][8] = {
-    {{0, 0, 0, 13}, {1, 0, 0, 11}, {1, 12, 3, 4}, {2, 0, 0, 8}, {2, 10, -4, 6}, {3, 0, 0, 10}, {3, 12, 3, 4}, {255, 0, 0, 0}},
-    {{0, 0, 0, 20}, {1, 0, 0, 12}, {1, 14, 3, 8}, {2, 0, 0, 10}, {2, 12, -4, 10}, {3, 0, 0, 16}, {3, 18, 3, 6}, {255, 0, 0, 0}},
+static const qev_t COMP_EV[2][9] = {
+    {{0, 0, 0, 3}, {0, 6, 0, 3}, {1, 6, 0, 3}, {1, 14, 0, 2}, {2, 0, 0, 3}, {2, 10, 0, 3}, {3, 6, 0, 3}, {3, 12, 0, 4}, {255, 0, 0, 0}},
+    {{0, 0, 0, 3}, {0, 6, 0, 3}, {0, 16, 0, 3}, {1, 6, 0, 3}, {1, 14, 0, 2}, {1, 22, 0, 2}, {2, 0, 0, 3}, {2, 10, 0, 3}, {255, 0, 0, 0}},
 };
-static const qev_t MEL_EV[2][9] = {
-    {{0, 4, 3, 5}, {0, 10, 2, 4}, {1, 2, 0, 10}, {2, 6, 3, 3}, {2, 10, 6, 3}, {2, 14, 3, 2}, {3, 0, 2, 9}, {255, 0, 0, 0}, {255, 0, 0, 0}},
-    {{0, 6, 3, 6}, {0, 16, 2, 6}, {1, 4, 0, 14}, {2, 8, 3, 4}, {2, 14, 6, 4}, {2, 20, 3, 3}, {3, 0, 2, 14}, {255, 0, 0, 0}, {255, 0, 0, 0}},
+static const qev_t VIBE_EV[2][13] = {
+    {{0, 8, 3, 3}, {0, 10, 2, 2}, {0, 12, 0, 4}, {1, 6, 2, 3}, {1, 8, 3, 2}, {1, 14, 6, 2}, {2, 0, 3, 4}, {2, 6, 2, 2},
+     {2, 8, 3, 3}, {2, 12, 0, 4}, {3, 8, 2, 3}, {3, 12, 0, 4}, {255, 0, 0, 0}},
+    {{0, 12, 3, 3}, {0, 16, 2, 2}, {0, 20, 0, 4}, {1, 6, 2, 3}, {1, 8, 3, 2}, {1, 18, 6, 2}, {2, 0, 3, 4}, {2, 10, 2, 2},
+     {2, 12, 3, 3}, {2, 20, 0, 4}, {3, 12, 2, 3}, {3, 18, 0, 4}, {255, 0, 0, 0}},
 };
 static const int8_t CHORD_ROOT[4] = {0, 3, 0, 4};   /* the chord's root (a degree of the mode) in each 4-bar round */
 static const uint8_t SCALE[4][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 6, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10}, {0, 1, 3, 5, 7, 8, 10}};
+static const float SWING[4] = {1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 6.0f, 1.0f / 6.0f};   /* a beat's four steps, in beats */
 
 /* a degree of the mode (any integer, down or up) as semitones above the key's note */
 static int32_t scale_semis(int32_t deg)
@@ -50,7 +67,7 @@ static int32_t scale_semis(int32_t deg)
 }
 static float midi_hz(int32_t n) { return 440.0f * fm_exp2f((float)(n - 69) / 12.0f); }
 
-/* ------------------------------------------------------------------- voices --- */
+/* ------------------------------------------------------------------- drums --- */
 static uint32_t rng_s = 0x2545F491u;
 static float noise(void)                     /* white noise, -1 .. 1 */
 {
@@ -59,66 +76,38 @@ static float noise(void)                     /* white noise, -1 .. 1 */
     rng_s ^= rng_s << 5;
     return (float)(int32_t)rng_s * (1.0f / 2147483648.0f);
 }
-static float soft(float x) { return x * (1.5f - 0.5f * x * x); }   /* a triangle (-1..1) rounded toward a sine */
 static float tri(float p) { return 4.0f * fm_fabsf(p - 0.5f) - 1.0f; }   /* a triangle from a phase 0..1 */
 
+static const float RIDE_HZ[6] = {410.6f, 608.8f, 739.2f, 1045.4f, 1080.0f, 1600.0f};   /* inharmonic: a cymbal's bell */
 static struct {
-    /* drums */
-    float kph, kf, kenv, renv, rtone, rph, henv, hamp, genv, nlp, nbl;
-    /* bass */
-    float bph, bf, benv, bamp, bdrv; uint32_t bleft;
-    /* keys: four notes, a pair of slightly detuned oscillators each (left, right) */
-    float kp[5][2], kfc[5], kft[5], kgate, kvol, klpl, klpr, klfo, knl;
-    /* melodist: a soft breathy flute, a sine with a little second harmonic, vibrato that grows in, legato glide */
-    float mph, mf, mfc, me, mlp, mvib, mage, mbr; uint32_t mleft;
-    /* the reverb: four delay lines */
-    float rl[4][1900], rlp[4]; uint16_t ri[4];
+    float kph, kf, kenv, kclk, genv, gph, genv2, crenv, crph, henv, nlp, nbl, hlp;
+    float rp[6], renv, rshim, rlp;
+    float vlfo;                              /* the vibraphone's motor */
+    float rl[4][1900], rlp2[4]; uint16_t ri[4];   /* the reverb: four delay lines */
 } V;
 static const uint16_t RLEN[4] = {1087, 1327, 1559, 1801};
 
 static void hit(uint32_t p) { sq_hit[p]++; }
 
-static void voices_release(void)             /* PLAY stopped: the sustained voices let go, the tails ring out */
-{
-    V.bleft = 0;
-    V.kgate = 0.0f;
-    V.mleft = 0;
-}
-
-
 /* --------------------------------------------------------- physical models --- */
-/* The lead and the pad can be played by Felucca's physical models (phys_dsp.c): a bank of resonances (MODAL, bells and
- * bars; stretched or harmonic) or a plucked string (STRING), kept sounding by a bow: random hits at a given level.
- * The settings are Felucca's PHYS parameters (0..127): STRC stretch of the partials, BRIT brightness, DAMP decay,
- * POS strike place, ACC accent, BOW how hard it is bowed (0 = struck once), EXC mixes the exciter in. TONE on the
- * PLAYER screen picks one of four per player (keys, melodist); TONE 0 is the plain synth voice written above. */
-enum { QM_MODAL, QM_STRING, QM_NONE };
-typedef struct { uint8_t model, strc, brit, damp, pos, acc, bow, exc; float g; } qph_t;   /* g: this sound's level */
-static const char *const LEAD_TONE[4] = {"BREATH", "KALIMBA", "MARIMBA", "BOWED"};
-static const char *const PAD_TONE[4] = {"SOFT", "BOWED", "DRONE", "METAL"};
-static const qph_t LEAD_PH[4] = {
-    {QM_NONE, 0, 0, 0, 0, 0, 0, 0, 1.0f},
-    {QM_MODAL, 34, 16, 56, 100, 90, 0, 48, 0.30f}, /* Felucca's KALIMBA: struck, dull, wooden */
-    {QM_MODAL, 116, 38, 40, 24, 90, 0, 30, 0.9f},  /* Felucca's MARIMBA: a tuned bar, mellow */
-    {QM_MODAL, 34, 30, 92, 10, 80, 70, 0, 2.8f},   /* harmonic partials, bowed: a sustained tone */
-};
-static const qph_t PAD_PH[4] = {
-    {QM_NONE, 0, 0, 0, 0, 0, 0, 0, 1.0f},
-    {QM_MODAL, 34, 20, 100, 10, 70, 50, 0, 6.5f},  /* harmonic partials, bowed softly */
-    {QM_STRING, 56, 12, 110, 20, 60, 70, 0, 6.3f}, /* a bowed string drone */
-    {QM_MODAL, 98, 40, 112, 10, 80, 90, 0, 1.2f},  /* Felucca's BOWED METAL, darker: inharmonic, long */
-};
-static const float PADMIX[4] = {1.0f, 0.45f, 0.35f, 0.35f};   /* how much of the synth pad stays under the model */
-static const float QPH_LEAD_G = 25.0f, QPH_PAD_G = 12.5f;     /* the models' output is small: scaled up here */
+/* Felucca's PHYS settings (0..127): STRC stretch of the partials (a string: below 32 a curved bridge, buzzy; above it
+ * stiffness, piano-like), BRIT brightness, DAMP how long it rings, POS where it is struck, ACC the accent, EXC the
+ * exciter (the hammer, the mallet) mixed in; g this sound's level, rel how fast it dies once it is let go. */
+enum { QM_MODAL, QM_STRING };
+typedef struct { uint8_t model, strc, brit, damp, pos, acc, bow, exc; float g, rel; } qph_t;
+static const qph_t BASS_PH = {QM_STRING, 36, 28, 72, 30, 90, 0, 0, 7.0f, 0.0005f};     /* double bass: a plucked string */
+static const qph_t PIANO_PH = {QM_STRING, 70, 40, 78, 20, 80, 0, 0, 5.5f, 0.0003f};    /* piano: a stiff struck string */
+static const qph_t VIBE_PH = {QM_MODAL, 116, 30, 90, 24, 70, 0, 10, 4.2f, 0.00005f};  /* vibraphone: a tuned bar */
 
 typedef struct {
-    uint8_t model, gate, inited;
+    uint8_t model, inited;
     uint32_t f0;                              /* cycles a sample, Q32 */
+    uint32_t hold;                            /* samples the note is held before it is let go */
     float env;
     union { px_modal_t m; px_string_t s; } u;
 } qpv_t;
-static qpv_t QV[5];                           /* 0 the lead, 1..4 the pad's notes */
-static float qb_lead[32], qb_padl[32], qb_padr[32];
+static qpv_t QV[7];                           /* 0 the bass, 1..4 the piano's notes, 5 and 6 the vibraphone (alternating) */
+static float qb_bass[32], qb_pl[32], qb_pr[32], qb_vl[32], qb_vr[32];
 
 static void qpv_reset(qpv_t *v, uint32_t model)
 {
@@ -135,147 +124,139 @@ static void qpv_reset(qpv_t *v, uint32_t model)
     }
 }
 static uint32_t hz_q32(float hz) { return (uint32_t)(hz * (4294967296.0f / QSR)); }
-static void qpv_strike(qpv_t *v)              /* a struck or plucked note: the exciter fires at the next block */
+static void qpv_strike(qpv_t *v, const qph_t *pr, float hz, uint32_t hold)   /* a note: struck or plucked, then held a while */
 {
-    if (v->model == QM_STRING)
+    if (!v->inited || v->model != pr->model || v->env < 0.02f)
+        qpv_reset(v, pr->model);        /* (a voice that has faded starts clean: its old string would ring on at the new pitch) */
+    v->f0 = hz_q32(hz);
+    v->hold = hold;
+    if (pr->model == QM_STRING)
         v->u.s.trig = 1;
     else
         v->u.m.trig = 1;
 }
 
-/* 32 samples of one voice into out[] (added), scaled by gain */
-static void qpv_chunk(qpv_t *v, const qph_t *pr, float *out, float gain)
+/* 32 samples of one voice, added to out[] */
+static void qpv_chunk(qpv_t *v, const qph_t *pr, float *out)
 {
-    int32_t y[32], ax[32], strc, brit, damp, pos, exc, bow, acc, g;
+    int32_t y[32], ax[32], g;
     uint32_t i;
-    float att = v->gate ? 0.0006f : 0.0004f;
-    if (pr->model == QM_NONE || !v->f0) {
-        v->env = 0.0f;
+    int gate = v->hold > 0u;
+    float rel = pr->rel, level = pr->g * (1.0f / 32768.0f);
+    if (!v->inited || !v->f0 || (!gate && v->env < 0.0005f))
         return;
-    }
-    if (!v->gate && v->env < 0.0005f)
-        return;
-    if (!v->inited || v->model != pr->model)
-        qpv_reset(v, pr->model);   /* (a state never set up has no random seed: the bow would stay silent) */
-    strc = pr->strc * 516;
-    brit = pr->brit * 516;
-    damp = pr->damp * 516;
-    pos = pr->pos;
-    exc = pr->exc * 258;
-    bow = pr->bow * 206;
-    acc = pr->acc * 100 * 4 > 65536 ? 65536 : pr->acc * 100 * 4;
     g = pr->model == QM_MODAL ? 28000 : 12000;
     if (pr->model == QM_MODAL) {
         px_modal_blk_t B = {0};
-        px_modal_block(&B, &v->u.m, v->f0, strc, brit, damp, acc, pos * 129, v->gate ? bow : 0);
+        px_modal_block(&B, &v->u.m, v->f0, pr->strc * 516, pr->brit * 516, pr->damp * 516, pr->acc * 100 * 4 > 65536 ? 65536 : pr->acc * 100 * 4,
+                       pr->pos * 129, 0);
         px_modal_run(&B, &v->u.m, y, ax, 32);
     } else {
         px_string_blk_t B = {0};
-        px_string_block(&B, &v->u.s, v->f0, strc, brit, damp, acc, v->gate ? bow : 0, pos * 516);
+        px_string_block(&B, &v->u.s, v->f0, pr->strc * 516, pr->brit * 516, pr->damp * 516, pr->acc * 100 * 4 > 65536 ? 65536 : pr->acc * 100 * 4,
+                        0, pr->pos * 516);
         px_string_excite(&B, &v->u.s, ax, 32);
         px_string_run(&B, &v->u.s, ax, y, 32);
     }
     for (i = 0; i < 32u; i++) {
-        float s = (float)px_m(y[i] + px_m(ax[i], exc, 15), g, 20) * (1.0f / 32768.0f);
-        v->env += ((v->gate ? 1.0f : 0.0f) - v->env) * att;
-        out[i] += s * v->env * gain * pr->g;
+        float s = (float)px_m(y[i] + px_m(ax[i], pr->exc * 258, 15), g, 20) * level;
+        v->env += ((gate ? 1.0f : 0.0f) - v->env) * (gate ? 0.05f : rel);
+        out[i] += s * v->env;
     }
+    v->hold = v->hold > 32u ? v->hold - 32u : 0u;
 }
 
-/* the four models' next 32 samples: the lead into qb_lead, the pad into qb_padl and qb_padr */
-static void phys_chunk(uint32_t lt, uint32_t pt)
+static void phys_chunk(void)                 /* the next 32 samples of the bass, piano and vibraphone */
 {
-    static const float PL[4] = {0.8f, 0.45f, 0.8f, 0.45f}, PR[4] = {0.45f, 0.8f, 0.45f, 0.8f};
+    static const float PL[4] = {0.9f, 0.7f, 0.5f, 0.3f}, PR[4] = {0.3f, 0.5f, 0.7f, 0.9f};
     uint32_t i, j;
     float tmp[32];
     for (i = 0; i < 32u; i++)
-        qb_lead[i] = qb_padl[i] = qb_padr[i] = 0.0f;
-    QV[0].gate = V.mleft > 0u;
-    qpv_chunk(&QV[0], &LEAD_PH[lt], qb_lead, QPH_LEAD_G);
+        qb_bass[i] = qb_pl[i] = qb_pr[i] = qb_vl[i] = qb_vr[i] = 0.0f;
+    qpv_chunk(&QV[0], &BASS_PH, qb_bass);
     for (j = 0; j < 4u; j++) {
         for (i = 0; i < 32u; i++)
             tmp[i] = 0.0f;
-        QV[1 + j].gate = V.kgate > 0.5f;
-        qpv_chunk(&QV[1 + j], &PAD_PH[pt], tmp, QPH_PAD_G);
+        qpv_chunk(&QV[1 + j], &PIANO_PH, tmp);
         for (i = 0; i < 32u; i++) {
-            qb_padl[i] += tmp[i] * PL[j];
-            qb_padr[i] += tmp[i] * PR[j];
+            qb_pl[i] += tmp[i] * PL[j];
+            qb_pr[i] += tmp[i] * PR[j];
+        }
+    }
+    for (j = 0; j < 2u; j++) {
+        for (i = 0; i < 32u; i++)
+            tmp[i] = 0.0f;
+        qpv_chunk(&QV[5 + j], &VIBE_PH, tmp);
+        for (i = 0; i < 32u; i++) {
+            qb_vl[i] += tmp[i] * (j ? 0.6f : 0.9f);
+            qb_vr[i] += tmp[i] * (j ? 0.9f : 0.6f);
         }
     }
 }
 
-static struct { float acc; uint32_t st, ph; uint8_t was; } sq;
+static void voices_release(void)             /* PLAY stopped: every held note is let go; the tails ring out */
+{
+    uint32_t j;
+    for (j = 0; j < 7u; j++)
+        QV[j].hold = 0;
+}
+
+static struct { float acc; uint32_t st, ph; uint8_t was, vib; } sq;
 
 static void step_fire(void)
 {
-    uint32_t mt = val[S_SETUP][3] ? 1u : 0u, ns = mt ? 24u : 16u, bar, s, i, root;
-    float tempo = (float)val[S_SETUP][2];
-    int32_t key = (int32_t)val[S_SETUP][0], d, kd = 0;
+    uint32_t mt = val[S_SETUP][3] ? 1u : 0u, ns = mt ? 24u : 16u, bar, s, i;
+    float tempo = (float)val[S_SETUP][2], beat = QSR * 60.0f / tempo;
+    int32_t key = (int32_t)val[S_SETUP][0], d, kd;
     char c;
     if (sq.st >= 4u * ns)                    /* the meter changed under the loop */
         sq.st = 0;
     bar = sq.st / ns;
     s = sq.st % ns;
-    root = (uint32_t)CHORD_ROOT[sq.ph & 3u];
-    d = (int32_t)root;
+    d = (int32_t)CHORD_ROOT[sq.ph & 3u];
     kd = d >= 3 ? d - 7 : d;                 /* the chord sits in one register: a high root is voiced an octave down */
-    (void)tempo;
+
     c = DRUM_LOW[mt][bar][s];
-    if (c == 'k') {
-        V.kenv = 1.0f; V.kf = 150.0f; V.kph = 0.0f; hit(0);
-    } else if (c == 'r') {
-        V.renv = 1.0f; V.rtone = 1.0f; hit(0);
-    } else if (c == 'g') {
-        V.genv = 0.55f; hit(0);
+    if (c == 'k') {                          /* feathered kick: soft, a little beater click */
+        V.kenv = 1.0f; V.kf = 105.0f; V.kph = 0.0f; V.kclk = 1.0f; hit(0);
+    } else if (c == 'r') {                   /* cross-stick */
+        V.crenv = 1.0f; V.crph = 0.0f; hit(0);
+    } else if (c == 'g') {                   /* a ghost note on the snare, brushed */
+        V.genv = 1.0f; V.genv2 = 1.0f; hit(0);
+    } else if (c == 'c') {                   /* the hi-hat pedal, a chick on 2 and 4 */
+        V.henv = 1.0f;
     }
-    c = DRUM_HAT[mt][bar][s];
+    c = DRUM_RIDE[mt][bar][s];
     if (c == 'H' || c == 'h') {
-        V.henv = 1.0f; V.hamp = c == 'H' ? 0.7f : 0.38f;
+        V.renv = c == 'H' ? 1.0f : 0.55f;
+        V.rshim = V.renv;
     }
-    for (i = 0; BASS_EV[mt][i].bar != 255u; i++) {
-        const qev_t *e = &BASS_EV[mt][i];
-        if (e->bar == bar && e->step == s) {
-            V.bf = midi_hz(36 + key + scale_semis(d + e->rel));
-            V.bleft = e->len * (uint32_t)(QSR * 15.0f / tempo);
-            V.bamp = 1.0f;                   /* a pluck: loud and bright at first, then it settles */
-            V.bdrv = 1.0f;
-            hit(1);
+
+    if ((s & 3u) == 0u && s / 4u < (mt ? 6u : 4u)) {   /* the bass: a note on every beat */
+        int32_t rel = (int32_t)WALK[mt][bar][s / 4u];
+        qpv_strike(&QV[0], &BASS_PH, midi_hz(40 + key + scale_semis(kd + rel)), (uint32_t)(beat * 0.85f));
+        hit(1);
+    }
+    for (i = 0; COMP_EV[mt][i].bar != 255u; i++) {
+        const qev_t *e = &COMP_EV[mt][i];
+        if (e->bar == bar && e->step == s) {  /* the piano: four notes of the chord at once, a little spread */
+            uint32_t j;
+            for (j = 0; j < 4u; j++) {
+                int32_t deg = kd + (int32_t)j * 3 + (j == 3u && bar >= 2u ? 1 : 0);   /* from the third bar one note moves a step */
+                qpv_strike(&QV[1 + j], &PIANO_PH, midi_hz(48 + key + scale_semis(deg)), (uint32_t)((float)e->len * beat * 0.25f));
+            }
+            hit(2);
         }
     }
-    if (bar == 0u && s == 0u) {              /* a new chord: four notes stacked in fourths, an open voicing */
-        for (i = 0; i < 4u; i++)
-            V.kft[i] = V.kfc[i] = midi_hz(48 + key + scale_semis(kd + (int32_t)i * 3));
-        V.kft[4] = V.kfc[4] = midi_hz(36 + key + scale_semis(kd));   /* the root again, an octave down: the pad's floor */
-        V.kgate = 1.0f;
-        for (i = 0; i < 4u; i++)
-            QV[1 + i].f0 = hz_q32(V.kft[i]);
-        hit(2);
-    }
-    if (bar == 2u && s == 0u) {              /* one note moves a step */
-        V.kft[3] = midi_hz(48 + key + scale_semis(kd + 10));
-        QV[4].f0 = hz_q32(V.kft[3]);
-        hit(2);
-    }
-    if (bar == 3u && s == ns - 4u)           /* the chord lets go a beat early, so the next one starts clean */
-        V.kgate = 0.0f;
-    for (i = 0; MEL_EV[mt][i].bar != 255u; i++) {
-        const qev_t *e = &MEL_EV[mt][i];
+    for (i = 0; VIBE_EV[mt][i].bar != 255u; i++) {
+        const qev_t *e = &VIBE_EV[mt][i];
         if (e->bar == bar && e->step == s) {
-            float secs = (float)e->len * 15.0f / tempo;
-            V.mf = midi_hz(60 + key + scale_semis(d + e->rel));
-            if (V.me < 0.01f)
-                V.mfc = V.mf;                /* from silence: no slide */
-            QV[0].f0 = hz_q32(V.mf);
-            if (LEAD_PH[pval[3][2] & 3].bow == 0u && LEAD_PH[pval[3][2] & 3].model != QM_NONE) {
-                if (!QV[0].inited || QV[0].model != LEAD_PH[pval[3][2] & 3].model || QV[0].env < 0.01f)
-                    qpv_reset(&QV[0], LEAD_PH[pval[3][2] & 3].model);
-                qpv_strike(&QV[0]);          /* a struck tone: it rings, the others are bowed */
-            }
-            V.mleft = (uint32_t)(secs * QSR);
-            V.mage = 0.0f;
+            sq.vib ^= 1u;                    /* two bars take turns, so a note rings on under the next */
+            qpv_strike(&QV[5 + sq.vib], &VIBE_PH, midi_hz(60 + key + scale_semis(kd + e->rel)), (uint32_t)((float)e->len * beat * 0.25f));
             hit(3);
         }
     }
+    sq.acc += beat * SWING[s & 3u];          /* the swung length of this step */
     sq.st++;
     if (sq.st >= 4u * ns) {
         sq.st = 0;
@@ -284,21 +265,18 @@ static void step_fire(void)
 }
 
 /* the mix: how loud each voice is when its LEVEL is full, and how much of it goes to the reverb */
-static const float VGAIN[4] = {1.95f, 1.50f, 1.10f, 0.65f};
-static const float VSEND[4] = {0.30f, 0.10f, 0.75f, 0.55f};
+static const float VGAIN[4] = {1.60f, 1.00f, 1.00f, 1.00f};
+static const float VSEND[4] = {0.30f, 0.12f, 0.45f, 0.65f};
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
-    uint32_t i, j, p, lt, pt;
+    uint32_t i, j, p;
     int32_t note = voice_note;
     float target = note >= 0 ? 0.25f * voice_vel : 0.0f;
     float inc = note >= 0 ? 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f : 0.0f;
     float gain = (float)master_q12 / 4096.0f * 8300000.0f;   /* MASTER, read once a block */
     float lv[4], rr = (float)val[S_ROOM][0] / 99.0f, fb = 0.70f + 0.24f * rr, wet = 0.08f + 0.50f * rr;
-    float steplen = QSR * 15.0f / (float)val[S_SETUP][2];
     midi_in();
-    lt = (uint32_t)pval[3][2] & 3u;
-    pt = (uint32_t)pval[2][2] & 3u;
     for (p = 0; p < 4u; p++) {
         float l = (float)pval[p][3] / 99.0f;
         lv[p] = VGAIN[p] * 1.4f * l * l;
@@ -313,7 +291,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             voices_release();
     }
     for (i = 0; i < n; i++) {
-        float s, dr = 0.0f, ba = 0.0f, kl = 0.0f, kr = 0.0f, me = 0.0f, tpl, nz, send, wl, wr, outl, outr;
+        float s, dr = 0.0f, tpl, nz, send, wl, wr, outl, outr, vm, bl, pl, pr, vl, vr;
         voice_level += (target - voice_level) * 0.002f;          /* ~10 ms attack and release */
         gain_now += (gain - gain_now) * 0.004f;                  /* ~5 ms: turning MASTER does not click */
         voice_phase += inc;
@@ -324,125 +302,82 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 
         if (sq_play) {
             sq.acc -= 1.0f;
-            if (sq.acc <= 0.0f) {
-                sq.acc += steplen;
+            while (sq.acc <= 0.0f)
                 step_fire();
-            }
         }
-
         if ((i & 31u) == 0u)
-            phys_chunk(lt, pt);
+            phys_chunk();
+
         nz = noise();
-        V.nlp += (nz - V.nlp) * 0.5f;                            /* highs of the noise: the hats */
-        V.nbl += (nz - V.nbl) * 0.30f;                           /* its low-mids: the rim and the ghost taps */
-        if (V.kenv > 0.0005f) {                                  /* kick: a sine that drops fast, then rings low */
-            V.kf += (50.0f - V.kf) * 0.0016f;
+        V.nlp += (nz - V.nlp) * 0.5f;                            /* highs of the noise */
+        V.nbl += (nz - V.nbl) * 0.30f;                           /* its low-mids */
+        V.hlp += (nz - V.hlp) * 0.12f;                           /* a darker noise: the brushes */
+        if (V.kenv > 0.0005f) {                                  /* kick: a round thump, a short beater click */
+            V.kf += (58.0f - V.kf) * 0.0018f;
             V.kph += V.kf * (1.0f / QSR);
             if (V.kph >= 1.0f)
                 V.kph -= 1.0f;
-            dr += fm_sinf(V.kph * TWO_PI) * V.kenv * 0.9f;
-            V.kenv *= 0.99984f;
+            dr += fm_sinf(V.kph * TWO_PI) * V.kenv * 0.7f;
+            V.kenv *= 0.99955f;
         }
-        if (V.renv > 0.0005f) {                                  /* rim: a quick click of noise over a short tone */
-            V.rph += 330.0f * (1.0f / QSR);
-            if (V.rph >= 1.0f)
-                V.rph -= 1.0f;
-            dr += V.nbl * V.renv * 0.55f + tri(V.rph) * V.rtone * 0.30f;
-            V.renv *= 0.9972f;
-            V.rtone *= 0.9985f;
+        if (V.kclk > 0.0005f) {
+            dr += (nz - V.nlp) * V.kclk * 0.10f;
+            V.kclk *= 0.992f;
         }
-        if (V.henv > 0.0005f) {                                  /* hat: bright noise, closed */
-            dr += (nz - V.nlp) * V.henv * V.hamp * 0.5f;
-            V.henv *= 0.9988f;
+        if (V.genv > 0.0005f) {                                  /* brushed ghost note: a soft swish over a faint body */
+            V.gph += 185.0f * (1.0f / QSR);
+            if (V.gph >= 1.0f)
+                V.gph -= 1.0f;
+            dr += (V.hlp * V.genv * 0.55f + tri(V.gph) * V.genv2 * 0.10f) * 0.55f;
+            V.genv *= 0.99935f;
+            V.genv2 *= 0.9985f;
         }
-        if (V.genv > 0.0005f) {                                  /* ghost tap: a soft dull tick */
-            dr += V.nbl * V.genv * 0.45f;
-            V.genv *= 0.9965f;
+        if (V.crenv > 0.0005f) {                                 /* cross-stick: a dry wooden click */
+            V.crph += 470.0f * (1.0f / QSR);
+            if (V.crph >= 1.0f)
+                V.crph -= 1.0f;
+            dr += (tri(V.crph) * 0.30f + V.nbl * 0.45f) * V.crenv;
+            V.crenv *= 0.9965f;
         }
-
-        if (V.bleft) {                                           /* bass: a sine with a little third harmonic */
-            V.bleft--;
-            V.benv += (1.0f - V.benv) * 0.02f;
-            V.bamp += (0.30f - V.bamp) * 0.00009f;
-            V.bdrv *= 0.99985f;
-        } else {
-            V.benv -= V.benv * 0.0008f;
+        if (V.henv > 0.0005f) {                                  /* pedal hi-hat: a short closed chick */
+            dr += (nz - V.nlp) * V.henv * 0.22f;
+            V.henv *= 0.9985f;
         }
-        if (V.benv > 0.0005f) {
-            float b;
-            V.bph += V.bf * (1.0f / QSR);
-            if (V.bph >= 1.0f)
-                V.bph -= 1.0f;
-            b = fm_sinf(V.bph * TWO_PI);
-            {
-                float x = b * (1.2f + 3.4f * V.bdrv);                              /* pushed into a soft clip: more overtones, so it carries on small speakers */
-                ba = (x / (1.0f + fm_fabsf(x)) * 0.9f + 0.28f * (2.0f * b * b - 1.0f)) * V.benv * V.bamp * 0.85f;
+        if (V.renv > 0.0005f || V.rshim > 0.0005f) {             /* ride cymbal: inharmonic squares and a shimmer of noise */
+            float sum = 0.0f, hp;
+            for (j = 0; j < 6u; j++) {
+                V.rp[j] += RIDE_HZ[j] * (1.0f / QSR);
+                if (V.rp[j] >= 1.0f)
+                    V.rp[j] -= 1.0f;
+                sum += V.rp[j] < 0.5f ? 1.0f : -1.0f;
             }
+            V.rlp += (sum * (1.0f / 6.0f) - V.rlp) * 0.45f;
+            hp = sum * (1.0f / 6.0f) - V.rlp;                    /* its top, where a cymbal lives */
+            dr += hp * V.renv * 0.26f + (nz - V.nlp) * V.rshim * 0.07f;
+            V.renv *= 0.99992f;                                  /* the stick's ding rings ~0.5 s */
+            V.rshim *= 0.9997f;                                  /* the wash is shorter */
         }
 
-        V.kvol += ((V.kgate > 0.5f ? 1.0f : 0.0f) - V.kvol) * (V.kgate > 0.5f ? 0.00015f : 0.0001f);
-        if (V.kvol > 0.0005f) {                                  /* keys: soft triangles, a pair per note, then darkened */
-            float cut;
-            V.klfo += 0.13f / QSR;                               /* a slow swirl: every note drifts in pitch and level on its own */
-            if (V.klfo >= 1.0f)
-                V.klfo -= 1.0f;
-            for (j = 0; j < 5u; j++) {
-                float f, w = tri(V.klfo + 0.2f * (float)j), a;
-                V.kfc[j] += (V.kft[j] - V.kfc[j]) * 0.0004f;
-                f = V.kfc[j] * (1.0f / QSR);
-                V.kp[j][0] += f * (0.998f + 0.0012f * w);
-                V.kp[j][1] += f * (1.002f - 0.0012f * w);
-                a = 0.8f + 0.2f * w;
-                if (V.kp[j][0] >= 1.0f) V.kp[j][0] -= 1.0f;
-                if (V.kp[j][1] >= 1.0f) V.kp[j][1] -= 1.0f;
-                kl += soft(tri(V.kp[j][0])) * a;
-                kr += soft(tri(V.kp[j][1])) * a;
-            }
-            V.knl += (nz - V.knl) * 0.05f;                       /* a little breath of noise, swelling with the swirl */
-            kl += V.knl * (0.05f + 0.04f * tri(V.klfo));
-            kr -= V.knl * (0.05f + 0.04f * tri(V.klfo + 0.5f));
-            cut = 0.11f + 0.05f * tri(V.klfo * 2.0f + 0.3f);     /* and the pad's brightness breathes */
-            V.klpl += (kl * 0.21f - V.klpl) * cut;
-            V.klpr += (kr * 0.21f - V.klpr) * cut;
-            kl = V.klpl * V.kvol * PADMIX[pt];
-            kr = V.klpr * V.kvol * PADMIX[pt];
-        }
-        kl += qb_padl[i & 31u];
-        kr += qb_padr[i & 31u];
+        V.vlfo += 4.6f / QSR;                                    /* the vibraphone's motor: a slow tremolo */
+        if (V.vlfo >= 1.0f)
+            V.vlfo -= 1.0f;
+        vm = 0.78f + 0.22f * tri(V.vlfo);
+        bl = qb_bass[i & 31u];
+        pl = qb_pl[i & 31u];
+        pr = qb_pr[i & 31u];
+        vl = qb_vl[i & 31u] * vm;
+        vr = qb_vr[i & 31u] * vm;
 
-        if (V.mleft) {                                           /* melodist: breath in, hold, breath out */
-            V.mleft--;
-            V.me += (1.0f - V.me) * 0.0007f;
-        } else {
-            V.me -= V.me * 0.0003f;
-        }
-        if (V.me > 0.001f) {
-            float m, vib;
-            V.mfc += (V.mf - V.mfc) * 0.015f;                    /* a short slide between notes */
-            V.mage += 1.0f;
-            V.mvib += 5.2f / QSR;
-            if (V.mvib >= 1.0f)
-                V.mvib -= 1.0f;
-            vib = 1.0f + 0.006f * fm_minf(1.0f, V.mage * (1.0f / 20000.0f)) * tri(V.mvib);   /* vibrato, a few cents, after a moment */
-            V.mph += V.mfc * vib * (1.0f / QSR);
-            if (V.mph >= 1.0f)
-                V.mph -= 1.0f;
-            m = fm_sinf(V.mph * TWO_PI) + 0.22f * fm_sinf(V.mph * 2.0f * TWO_PI);
-            V.mbr += (nz - V.mbr) * 0.08f;                       /* a touch of air */
-            V.mlp += ((m + V.mbr * 0.12f) * V.me - V.mlp) * 0.12f;
-            me = V.mlp * 0.8f * (lt == 0u ? 1.0f : 0.0f);
-        }
-        me += qb_lead[i & 31u];
-
-        outl = dr * lv[0] + ba * lv[1] + kl * lv[2] + me * lv[3] * 0.8f;
-        outr = dr * lv[0] + ba * lv[1] + kr * lv[2] + me * lv[3];
-        send = dr * lv[0] * VSEND[0] + ba * lv[1] * VSEND[1] + (kl + kr) * 0.5f * lv[2] * VSEND[2] + me * lv[3] * VSEND[3] + tpl * 0.3f;
+        outl = dr * lv[0] + bl * lv[1] + pl * lv[2] + vl * lv[3];
+        outr = dr * lv[0] + bl * lv[1] + pr * lv[2] + vr * lv[3];
+        send = dr * lv[0] * VSEND[0] + bl * lv[1] * VSEND[1] + (pl + pr) * 0.5f * lv[2] * VSEND[2] +
+               (vl + vr) * 0.5f * lv[3] * VSEND[3] + tpl * 0.3f;
 
         {                                                        /* the reverb: four short echoes feeding each other */
             float y[4], m0, m1, m2, m3;
             for (j = 0; j < 4u; j++) {
-                V.rlp[j] += (V.rl[j][V.ri[j]] - V.rlp[j]) * 0.45f;   /* each pass loses a little of the highs */
-                y[j] = V.rlp[j];
+                V.rlp2[j] += (V.rl[j][V.ri[j]] - V.rlp2[j]) * 0.45f;   /* each pass loses a little of the highs */
+                y[j] = V.rlp2[j];
             }
             m0 = 0.5f * (y[0] + y[1] + y[2] + y[3]);
             m1 = 0.5f * (y[0] - y[1] + y[2] - y[3]);
@@ -471,10 +406,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 
 void app_panic(void)
 {
+    uint32_t j;
     voice_note = -1;
     voice_level = 0.0f;
     sq_play = 0;
-    V.kenv = V.renv = V.henv = V.genv = V.benv = V.kvol = V.me = 0.0f;
-    QV[0].gate = QV[1].gate = QV[2].gate = QV[3].gate = QV[4].gate = 0;
-    V.bleft = V.mleft = 0;
+    V.kenv = V.genv = V.crenv = V.henv = V.renv = V.rshim = 0.0f;
+    for (j = 0; j < 7u; j++) {
+        QV[j].hold = 0;
+        QV[j].env = 0.0f;
+    }
 }

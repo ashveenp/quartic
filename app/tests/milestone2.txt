@@ -39,7 +39,7 @@ wait 30
 expect play 0
 wait 15000
 
-expect hit0 >20
+expect hit0 >10
 expect hit1 >3
 expect hit2 >0
 expect hit3 >3
@@ -179,27 +179,3 @@ wait 15000
 tap HOME
 wait 100
 shot m2-home.png
-# TONE (PLAYER K3): keys and melodist choose one of four sounds, 0..3, 1 at the start; drums and bass keep 0..99
-tap EDIT
-wait 30
-spin SELECT 2
-wait 30
-expect player 2
-expect val2 1
-spin K3 9
-wait 30
-expect val2 3
-spin K3 -9
-wait 30
-expect val2 0
-spin SELECT 1
-wait 30
-expect player 3
-expect val2 1
-spin SELECT 1
-wait 30
-expect player 0
-expect val2 50
-spin K3 9
-wait 30
-expect val2 59
