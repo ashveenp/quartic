@@ -13,9 +13,20 @@ Last updated: 2026-12-15 (milestone 0 session).
 
 All eight open questions in `docs/SPEC.md` are decided: the human conducts the quartet; a ROOM screen on GLO (ROOM, DISTANCE, MATTER, ORBIT) and four knobs per screen; meters 4 and 6 first; modal harmony; a 10-module arc of 8 minutes; SAVE stores a room with a seed (0000-0000 rolls a new one on PLAY); Felucca voices, one shared reverb, nothing from Pirogue yet; a 2x2 HOME in an ECM look (black, white, gray, red).
 
-## Next: milestone 1 (Skeleton)
+## Milestone 1 (Skeleton): built, 2026-12-15, waiting for Ashveen to listen
 
-The plan is at the end of `docs/SPEC.md`. Wait for Ashveen's go-ahead before writing code. Still to do later: odd meters, successor probabilities, testing the default form on ambient and IDM material.
+- Six screens in the ECM look (black, white, gray, red): HOME (2x2 players, arc strip with the red dot, four knobs), ROOM (GLO), SETUP (SEL), FORM (SEQ), PLAYER (EDIT, SELECT chooses the player), SAVE. Each has four knob parameters shown as labels and numbers.
+- A clock at the setup tempo walks the ten-module form (160 bars at LENGTH 8; PLAY starts from OPEN and loops). MODULE (HOME, K4) jumps to a module. Players' roles and activity bars are placeholders from a table (call and response and feature move the lead on their own); the melodist's quadrant flashes when you play a key.
+- PLAY with the seed at 0000-0000 rolls a random seed (shown on FORM; rolled again each PLAY until you type one).
+- Sound: still the template's single voice from the keys (sine or triangle with PRESET). Nothing else makes sound; ROOM, TENSION, DENSITY (except the bars), the seed and all PLAYER knobs do nothing yet (the screens say SOON where it applies).
+- SAVE still stores only the template's settings (octave, wave): rooms and the seed are saved in milestone 5. This kept `basic.txt` and `companion.txt` unchanged; both pass, as does `screens.txt`.
+- New test script `app/tests/quartic.txt` (screens, knobs, buttons, clock, module jumps). All four scripts pass. Firmware (`quartic.fwsc`, 92,860 B, build checks ok) and the emulator build. Nothing installed on hardware.
+- `words.tsv` has the new screen words.
+- Needed `scripts/cloud_setup.sh` this session (the AC79 SDK files were missing on the fresh machine); it finished with `cloud_setup: done`.
+
+## Next: milestone 2 (Four voices)
+
+Drums, bass, keys and melodist each make sound with fixed test patterns, and a simple early reverb. Begin with a plan and wait for Ashveen's go-ahead. Still to do later: odd meters, successor probabilities, testing the default form on ambient and IDM material, the PLAYER knob names (milestone 4), HOME's final knob mapping (milestone 5).
 
 ## Ashveen must do by hand
 

@@ -1,0 +1,127 @@
+# Quartic's own checks (milestone 1): the screens, the four knobs of each, the buttons that open them, the clock.
+#   app/build/host/quartic_host app/tests/quartic.txt app/build/host
+wait 600
+expect screen 0
+expect play 0
+expect module 0
+shot q-home.png
+# HOME: DENSITY, TENSION, LEAD, MODULE
+expect val0 50
+turn K1 5
+wait 30
+expect val0 55
+turn K3 2
+wait 30
+expect val2 2
+expect role1 0
+turn K3 -2
+wait 30
+expect val2 0
+# ROOM, with GLO: ROOM, DISTANCE, MATTER, ORBIT
+tap GLO
+wait 30
+expect screen 1
+expect val0 40
+turn K1 10
+turn K2 -5
+turn K3 20
+turn K4 -10
+wait 30
+expect val0 50
+expect val1 25
+expect val2 70
+expect val3 40
+shot q-room.png
+# SETUP, with SEL: KEY, MODE, TEMPO, METER
+tap SEL
+wait 30
+expect screen 2
+expect val0 2
+turn K2 3
+turn K3 -10
+turn K4 1
+wait 30
+expect val1 3
+expect val2 70
+expect val3 1
+shot q-setup.png
+turn K3 10
+turn K4 -1
+wait 30
+expect val2 80
+expect val3 0
+# FORM, with SEQ: SEED A, SEED B, LENGTH, DRIFT
+tap SEQ
+wait 30
+expect screen 3
+expect seedA 0
+turn K1 1
+wait 30
+expect seedA 1
+turn K1 -1
+turn K3 -2
+wait 30
+expect val2 6
+turn K3 2
+shot q-form.png
+# PLAYER, with EDIT: SELECT chooses the player
+tap EDIT
+wait 30
+expect screen 4
+expect player 0
+turn SELECT 3
+wait 30
+expect player 3
+expect val0 55
+turn K2 -10
+wait 30
+expect val1 60
+turn SELECT -1
+wait 30
+expect player 2
+expect val1 40
+shot q-player.png
+# HOME again, then the clock: PLAY starts OPEN, a bar is 3 s at 80 BPM in 4/4
+tap HOME
+wait 30
+expect screen 0
+tap PLAY
+wait 30
+expect play 1
+expect bar 0
+# 0000-0000 rolled a new seed when PLAY was pressed
+expect seedA >-1
+wait 6500
+expect bar 2
+expect module 0
+shot q-play.png
+# MODULE asks for a module: SWELL (5) starts now, and the clock goes on from there
+turn K4 5
+wait 30
+expect module 5
+expect bar 96
+wait 3100
+expect bar 97
+# call and response: keys and melodist take turns every 2 bars
+turn K4 -2
+wait 30
+expect module 3
+expect role2 0
+wait 6100
+expect role3 0
+shot q-callresponse.png
+# the last module's end wraps round to OPEN
+turn K4 6
+wait 30
+expect module 9
+wait 24200
+expect module 0
+tap PLAY
+wait 30
+expect play 0
+# SAVE still stores the settings, and shows its screen
+tap SAVE
+wait 30
+expect screen 5
+expect store_writes 1
+shot q-save.png

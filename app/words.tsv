@@ -1,6 +1,54 @@
 # SPDX-License-Identifier: MPL-2.0
-# The template's words for a screen reader (fm1-reader): the text on the screen <TAB> what to say.
+# Quartic's words for a screen reader (fm1-reader): the text on the screen <TAB> what to say.
 # url: https://charlesvestal.github.io/fm1-base/words/
-TEMPLATE	template
-K1 OCTAVE	knob 1, octave
-K2 WAVE	knob 2, wave
+QUARTIC	quartic
+HOME	home
+ROOM	room
+SETUP	setup
+FORM	form
+PLAYER	player
+SAVE	save
+DENSITY	density
+TENSION	tension
+LEAD	lead
+MODULE	module
+DISTANCE	distance
+MATTER	matter
+ORBIT	orbit
+KEY	key
+MODE	mode
+TEMPO	tempo
+METER	meter
+SEED A	seed a
+SEED B	seed b
+LENGTH	length
+DRIFT	drift
+TALK	talk
+LOOSE	loose
+TONE	tone
+LEVEL	level
+DRUMS	drums
+BASS	bass
+KEYS	keys
+MELODIST	melodist
+SUPPORT	support
+COMP	comp
+REST	rest
+OPEN	open
+THEME	theme
+VARIATION	variation
+CALL & RESPONSE	call and response
+C&R	call and response
+FEATURE	feature
+SWELL	swell
+STROLL	stroll
+HUSH	hush
+REPRISE	reprise
+DRIFT	drift
+DORIAN	dorian
+LYDIAN	lydian
+AEOLIAN	aeolian
+PHRYGIAN	phrygian
+STOPPED	stopped
+BPM	beats per minute
+MIN	minutes

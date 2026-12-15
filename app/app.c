@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MPL-2.0
- * Copyright (C) 2026 Charles Vestal */
-/* The template app: every control on the screen as it arrives, by the name the app knows it by (plat.h B_*, EN_*,
- * the keys), and a few of them doing something: the keys play a voice and go out over USB-MIDI (MIDI in plays it
- * too), OCT- / OCT+ set the octave, PRESET the wave, MASTER the volume, SAVE stores the settings; the keys are
- * played with velocity and pressure (lib/touch.h), shown on them. One of each thing the platform offers, kept short. Part of the unity build (device/unity.c, host/plat_host.c), after the platform:
- * gfx.c and announce.c are in scope. */
+ * Copyright (C) 2026 Charles Vestal
+ * Copyright (C) 2026 Ashveen */
+/* Quartic, milestone 1 (the skeleton): the template's voice, keys, MIDI and settings, with Quartic's screens on top:
+ * HOME (the four players), ROOM, SETUP, FORM, PLAYER and SAVE, each with four knob parameters (K1 to K4), in the ECM
+ * look (black, white, gray, red). A quiet clock walks the ten-module form. No players yet: roles and activity on
+ * HOME are placeholders. The values live in memory; SAVE still stores only the template's settings (octave, wave).
+ * Part of the unity build (device/unity.c, host/plat_host.c), after the platform: gfx.c and announce.c are in scope. */
 #include "fastmath.h"
 
 #define SET_MAGIC 0x54504C31u            /* "TPL1": the settings record; another magic loads defaults */
@@ -104,7 +105,170 @@ static void settings_load(void)          /* the saved settings, or the defaults 
         settings_defaults();
 }
 
-void app_init(void) { settings_load(); }
+static void model_defaults(void);
+void app_init(void)
+{
+    settings_load();
+    model_defaults();
+}
+
+/* ------------------------------------------------------------------ model --- */
+/* Quartic's screens, each with four knob parameters (K1 to K4); the values live in memory (rooms are saved in a later milestone) */
+enum { S_HOME, S_ROOM, S_SETUP, S_FORM, S_PLAYER, S_SAVE, NSCR };
+static const char *const SCR_NAME[NSCR] = {"HOME", "ROOM", "SETUP", "FORM", "PLAYER", "SAVE"};
+static const char *const SCR_SOON[NSCR] = {"", "SOUND SOON", "", "SEED SOON", "VOICES SOON", "ROOMS SOON"};
+static const uint8_t SCR_BTN[NSCR] = {B_HOME, B_GLO, B_SEL, B_SEQ, B_EDIT, B_SAVE};   /* the button that opens each */
+typedef struct {
+    const char *name;
+    int16_t min, max, def;
+} param_t;
+static const param_t PARAMS[NSCR][4] = {
+    {{"DENSITY", 0, 99, 50}, {"TENSION", 0, 99, 20}, {"LEAD", 0, 4, 0}, {"MODULE", 0, 9, 0}},
+    {{"ROOM", 0, 99, 40}, {"DISTANCE", 0, 99, 30}, {"MATTER", 0, 99, 50}, {"ORBIT", 0, 99, 50}},
+    {{"KEY", 0, 11, 2}, {"MODE", 0, 3, 0}, {"TEMPO", 50, 140, 80}, {"METER", 0, 1, 0}},
+    {{"SEED A", 0, 9999, 0}, {"SEED B", 0, 9999, 0}, {"LENGTH", 2, 30, 8}, {"DRIFT", 0, 99, 20}},
+    {{"TALK", 0, 99, 0}, {"LOOSE", 0, 99, 0}, {"TONE", 0, 99, 50}, {"LEVEL", 0, 99, 70}},
+    {{"", 0, 0, 0}, {"", 0, 0, 0}, {"", 0, 0, 0}, {"", 0, 0, 0}},
+};
+static const char *const PL_NAME[4] = {"DRUMS", "BASS", "KEYS", "MELODIST"};
+static const char *const LEAD_NAME[5] = {"AUTO", "DRUMS", "BASS", "KEYS", "MELODIST"};
+static const char *const KEY_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static const char *const MODE_NAME[4] = {"DORIAN", "LYDIAN", "AEOLIAN", "PHRYGIAN"};
+static const char *const ROLE_NAME[4] = {"LEAD", "SUPPORT", "COMP", "REST"};
+enum { R_LEAD, R_SUPPORT, R_COMP, R_REST };
+
+#define NMOD 10
+static const char *const MOD_NAME[NMOD] = {"OPEN", "THEME", "VARIATION", "CALL & RESPONSE", "FEATURE",
+                                           "SWELL", "STROLL", "HUSH", "REPRISE", "DRIFT"};
+static const char *const MOD_SHORT[NMOD] = {"OPEN", "THEME", "VARY", "C&R", "FEATURE", "SWELL", "STROLL",
+                                            "HUSH", "REPRISE", "DRIFT"};
+static const uint8_t MOD_BARS[NMOD] = {16, 16, 16, 24, 24, 16, 16, 8, 16, 8};   /* 160 bars: 8 minutes at 80 BPM in 4/4 */
+static const uint8_t MOD_END[NMOD] = {20, 35, 45, 60, 70, 100, 40, 5, 35, 5};   /* the arc's height at each module's end */
+#define ARC_START 5
+/* the roles (drums, bass, keys, melodist) in each module: placeholders until the players listen (milestone 3) */
+static const uint8_t MOD_ROLES[NMOD][4] = {
+    {R_REST, R_SUPPORT, R_LEAD, R_REST},       {R_SUPPORT, R_SUPPORT, R_COMP, R_LEAD},
+    {R_COMP, R_SUPPORT, R_SUPPORT, R_LEAD},    {R_COMP, R_SUPPORT, R_SUPPORT, R_SUPPORT},   /* call and response: moves */
+    {R_COMP, R_COMP, R_COMP, R_COMP},                                                       /* feature: moves */
+    {R_SUPPORT, R_SUPPORT, R_SUPPORT, R_LEAD}, {R_COMP, R_COMP, R_COMP, R_COMP},
+    {R_REST, R_REST, R_COMP, R_REST},          {R_SUPPORT, R_SUPPORT, R_COMP, R_LEAD},
+    {R_REST, R_REST, R_REST, R_REST},
+};
+
+static int16_t val[NSCR][4];                 /* each screen's four values (PLAYER's are pval[player]) */
+static int16_t pval[4][4];                   /* the four players' TALK, LOOSE, TONE, LEVEL */
+static uint8_t scr, pl;                      /* the screen showing, and the player PLAYER shows */
+static uint8_t seed_rolled;                  /* the seed on FORM was rolled by PLAY, not typed: PLAY rolls it again */
+
+static int16_t *vp(uint32_t s, uint32_t i) { return s == S_PLAYER ? &pval[pl][i] : &val[s][i]; }
+
+static void model_defaults(void)
+{
+    static const int16_t TALK[4] = {45, 35, 40, 55}, LOOSE[4] = {10, 30, 40, 70};
+    uint32_t s, i;
+    for (s = 0; s < NSCR; s++)
+        for (i = 0; i < 4u; i++)
+            val[s][i] = PARAMS[s][i].def;
+    for (i = 0; i < 4u; i++) {
+        pval[i][0] = TALK[i];
+        pval[i][1] = LOOSE[i];
+        pval[i][2] = PARAMS[S_PLAYER][2].def;
+        pval[i][3] = PARAMS[S_PLAYER][3].def;
+    }
+    scr = S_HOME;
+    pl = 0;
+    seed_rolled = 0;
+}
+
+/* the clock: bars, counted in thousandths; the form is 20 bars a minute of LENGTH (160 bars at 8) */
+static struct {
+    uint8_t play;
+    uint8_t mod;                             /* the module now */
+    uint32_t milli;                          /* position in the cycle, thousandths of a bar */
+    uint32_t frac;                           /* the rest of a thousandth, in thousandths of a ms */
+    uint32_t last_ms;
+} clk;
+
+static uint32_t cycle_bars(void) { return 20u * (uint32_t)val[S_FORM][2]; }
+static uint32_t mod_bound(uint32_t i)        /* the bar a module starts at (i = NMOD: the cycle's end) */
+{
+    uint32_t b = 0, k;
+    for (k = 0; k < i; k++)
+        b += MOD_BARS[k];
+    return b * (uint32_t)val[S_FORM][2] / 8u;
+}
+static uint32_t module_at(uint32_t bar)
+{
+    uint32_t i;
+    for (i = 0; i + 1u < NMOD; i++)
+        if (bar < mod_bound(i + 1u))
+            break;
+    return i;
+}
+static uint32_t bar_ms(void) { return 60000u * (val[S_SETUP][3] ? 6u : 4u) / (uint32_t)val[S_SETUP][2]; }
+static uint32_t arc_at(uint32_t milli)       /* the arc's height, 0..100 */
+{
+    uint32_t i = module_at(milli / 1000u), a = mod_bound(i) * 1000u, b = mod_bound(i + 1u) * 1000u;
+    int32_t v0 = i ? MOD_END[i - 1u] : ARC_START, v1 = MOD_END[i];
+    return (uint32_t)(v0 + (v1 - v0) * (int32_t)(milli - a) / (int32_t)(b - a));
+}
+static void clock_jump(uint32_t m)           /* the conductor asks for a module: it starts now */
+{
+    clk.milli = mod_bound(m) * 1000u;
+    clk.frac = 0;
+    clk.mod = (uint8_t)m;
+}
+static uint32_t clock_tick(uint32_t now)     /* 1: the module changed */
+{
+    uint32_t dt = now - clk.last_ms, t, old = clk.mod, bars;
+    clk.last_ms = now;
+    if (clk.play) {
+        t = dt * 1000u + clk.frac;
+        clk.milli += t / bar_ms();
+        clk.frac = t % bar_ms();
+        bars = cycle_bars();
+        if (clk.milli / 1000u >= bars)       /* the cycle ends: OPEN again */
+            clk.milli -= bars * 1000u;
+    }
+    if (clk.milli / 1000u >= cycle_bars())   /* LENGTH was turned down under the clock */
+        clk.milli = 0;
+    clk.mod = (uint8_t)module_at(clk.milli / 1000u);
+    val[S_HOME][3] = clk.mod;
+    return clk.mod != old;
+}
+
+static uint32_t role_of(uint32_t p)          /* a player's role now: the module's, moved by call and response, feature, LEAD */
+{
+    uint32_t m = clk.mod, r = MOD_ROLES[m][p], bar = clk.milli / 1000u, lead = (uint32_t)val[S_HOME][2], k;
+    if (m == 3u && p >= 2u)                  /* call and response: keys and melodist take turns, 2 bars each */
+        r = (p == 2u) == (((bar / 2u) & 1u) == 0u) ? R_LEAD : R_SUPPORT;
+    if (m == 4u) {                           /* feature: each player in turn, a quarter of it each */
+        k = (bar - mod_bound(4u)) * 4u / (mod_bound(5u) - mod_bound(4u));
+        r = p == (k & 3u) ? R_LEAD : R_COMP;
+    }
+    if (lead)                                /* the conductor named a leader */
+        r = p == lead - 1u ? R_LEAD : (r == R_LEAD ? R_SUPPORT : r);
+    return r;
+}
+static uint32_t activity_of(uint32_t p)      /* how busy: 0..100 */
+{
+    static const uint8_t BASE[4] = {80, 50, 35, 6};
+    uint32_t a = BASE[role_of(p)] * (30u + arc_at(clk.milli) * 70u / 100u) / 100u;
+    a = a * (50u + (uint32_t)val[S_HOME][0]) / 100u;
+    return a > 100u ? 100u : a;
+}
+
+static void roll_seed(uint32_t now)          /* PLAY with the seed at 0000-0000 (or last rolled): a new random seed */
+{
+    static uint32_t x = 0x9E3779B9u;
+    x ^= now * 2654435761u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    val[S_FORM][0] = (int16_t)(x % 10000u);
+    val[S_FORM][1] = (int16_t)((x / 10000u) % 10000u);
+    seed_rolled = 1;
+}
 
 /* --------------------------------------------------------------------- UI --- */
 static struct {
@@ -112,13 +276,21 @@ static struct {
     uint32_t msg_until;
     uint32_t keys, btn;                  /* held at the last input */
     uint8_t vel[NKEYS], prs[NKEYS];      /* each key's last velocity, and its pressure while held */
-    int32_t last_key;                    /* the key pressed last: its numbers in the header */
+    int32_t last_key;                    /* the key pressed last */
     uint8_t looking;                     /* Bluetooth MIDI devices: REC pressed, the scan's list up (lib/btdev) */
     uint32_t rec_t;                      /* REC went down (0: not held, or its hold already acted) */
     int32_t turns[NE];                   /* detents since boot, per encoder */
-    uint32_t turned_at[NE];              /* when each was last turned: it shows lit for a moment */
+    uint32_t turned_at[NE];              /* when each was last turned */
+    uint32_t flash_until[4];             /* each player's quadrant flashes when it plays */
     uint8_t redraw;
 } ui;
+
+/* the look: ECM covers. Black, white, gray, and red as the only accent */
+#define Q_RED RGB(214, 32, 32)
+#define Q_G1 RGB(34, 34, 38)                 /* rules, resting frames */
+#define Q_G2 RGB(92, 92, 98)                 /* labels */
+#define Q_G3 RGB(170, 170, 176)              /* secondary text */
+static const uint16_t Q_FLASH = RGB(44, 44, 50);
 
 static void text_cat(char *d, const char *s)
 {
@@ -142,6 +314,38 @@ static void int_text(int32_t v, char *b)     /* signed, no padding */
     while (n)
         *b++ = t[--n];
     *b = 0;
+}
+
+static void pad4_text(int32_t v, char *b)    /* 0000 .. 9999 */
+{
+    b[0] = (char)('0' + v / 1000 % 10);
+    b[1] = (char)('0' + v / 100 % 10);
+    b[2] = (char)('0' + v / 10 % 10);
+    b[3] = (char)('0' + v % 10);
+    b[4] = 0;
+}
+
+static void vtext(uint32_t s, uint32_t i, char *b, int shortname)   /* a parameter's value as the screen says it */
+{
+    int32_t v = *vp(s, i);
+    b[0] = 0;
+    if (s == S_HOME && i == 2u)
+        text_cat(b, LEAD_NAME[v]);
+    else if (s == S_HOME && i == 3u)
+        text_cat(b, shortname ? MOD_SHORT[v] : MOD_NAME[v]);
+    else if (s == S_SETUP && i == 0u)
+        text_cat(b, KEY_NAME[v]);
+    else if (s == S_SETUP && i == 1u)
+        text_cat(b, MODE_NAME[v]);
+    else if (s == S_SETUP && i == 3u)
+        text_cat(b, v ? "6/4" : "4/4");
+    else if (s == S_FORM && i < 2u)
+        pad4_text(v, b);
+    else if (s == S_FORM && i == 2u) {
+        int_text(v, b);
+        text_cat(b, " MIN");
+    } else
+        int_text(v, b);
 }
 
 void app_say(const char *a, const char *b)
@@ -177,7 +381,8 @@ static void octave_text(char *t)
 /* a screen reader that has just started listening (or asks) hears the whole screen */
 static void speak(void)
 {
-    char t[96], o[4];
+    char t[200], o[4], v[24];
+    uint32_t i;
     if (ann_on() && ann_where()) {
         octave_text(o);
         t[0] = 0;
@@ -185,22 +390,25 @@ static void speak(void)
         text_cat(t, o);
         text_cat(t, ". WAVE ");
         text_cat(t, WAVE_NAME[set.wave]);
-        if (midi_count) {                    /* the last MIDI message in, as the screen shows it */
-            static const char *const PORT[NPORTS] = {"USB", "BLE", "TRS"};
-            static const char HEX[] = "0123456789ABCDEF";
-            uint32_t m = midi_last, b;
-            char h[10];
-            for (b = 0; b < 3u; b++) {
-                uint32_t v = (m >> (8u + 8u * b)) & 0xFFu;
-                h[3 * b] = HEX[v >> 4];
-                h[3 * b + 1] = HEX[v & 15u];
-                h[3 * b + 2] = b < 2u ? ' ' : 0;
-            }
-            text_cat(t, ". MIDI IN ");
-            text_cat(t, midi_last_port < NPORTS ? PORT[midi_last_port] : "");
+        text_cat(t, ". ");
+        text_cat(t, SCR_NAME[scr]);
+        if (scr == S_PLAYER) {
             text_cat(t, " ");
-            text_cat(t, h);
+            text_cat(t, PL_NAME[pl]);
         }
+        if (scr == S_HOME) {
+            text_cat(t, ". ");
+            text_cat(t, MOD_NAME[clk.mod]);
+            text_cat(t, clk.play ? " PLAYING" : " STOPPED");
+        }
+        if (scr != S_SAVE)
+            for (i = 0; i < 4u; i++) {
+                text_cat(t, ". ");
+                text_cat(t, PARAMS[scr][i].name);
+                text_cat(t, " ");
+                vtext(scr, i, v, 0);
+                text_cat(t, v);
+            }
         ann_say(t, 0, ANN_NOW);
     }
     ann_tick(plat_ms());
@@ -263,6 +471,51 @@ static void ble_device_button(void)
     app_say(ev == BTDEV_CONNECTING ? btdev_word(ev) : "BLE", ev == BTDEV_CONNECTING ? btdev_name() : btdev_word(ev));
 }
 
+static void screen_go(uint32_t s)
+{
+    char t[16];
+    scr = (uint8_t)s;
+    t[0] = 0;
+    if (s == S_PLAYER)
+        text_cat(t, PL_NAME[pl]);
+    app_say(SCR_NAME[s], t);
+}
+
+static void play_toggle(void)
+{
+    uint32_t now = plat_ms();
+    if (clk.play) {
+        clk.play = 0;
+        app_say("STOP", "");
+        return;
+    }
+    if ((val[S_FORM][0] == 0 && val[S_FORM][1] == 0) || seed_rolled)   /* 0000-0000: a new seed each time */
+        roll_seed(now);
+    clk.play = 1;                            /* from OPEN */
+    clk.milli = 0;
+    clk.frac = 0;
+    clk.last_ms = now;
+    app_say("PLAY", "");
+}
+
+static void knob_turn(uint32_t i, int32_t e)
+{
+    const param_t *p = &PARAMS[scr][i];
+    int16_t *v = vp(scr, i);
+    int32_t step = e, n;
+    char t[24];
+    if (scr == S_FORM && i < 2u && (e >= 3 || e <= -3))
+        step = e * 10;                       /* a fast turn: tens, so a seed can be set in a few turns */
+    n = clamp((int32_t)*v + step, p->min, p->max);
+    if (scr == S_FORM && i < 2u)
+        seed_rolled = 0;                     /* a typed seed stays */
+    *v = (int16_t)n;
+    if (scr == S_HOME && i == 3u)
+        clock_jump((uint32_t)n);             /* MODULE: ask for it */
+    vtext(scr, i, t, 0);
+    app_say(p->name, t);
+}
+
 static void input(void)
 {
     uint32_t keys, btn = plat_buttons(), k;
@@ -285,11 +538,10 @@ static void input(void)
             plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)note << 16, TO_USB | TO_BLE);
         } else if ((keys & bit) && touch_pressure(k) != ui.prs[k]) {   /* pressure: poly aftertouch */
             ui.prs[k] = touch_pressure(k);
-            ui.redraw = 1;
             plat_midi_send(0x0Au | 0xA0u << 8 | (uint32_t)note << 16 | (uint32_t)ui.prs[k] << 24, TO_USB | TO_BLE);
         }
     }
-    for (k = 0; k < NB; k++) {               /* a button pressed: its name, and what it does here */
+    for (k = 0; k < NB; k++) {               /* a button pressed: it opens its screen, or does its job */
         uint32_t bit = 1u << k;
         if (!(btn & bit) || (ui.btn & bit))
             continue;
@@ -299,7 +551,20 @@ static void input(void)
             octave_step(1);
         else if (k == B_REC && FM1B_BLE)
             ui.rec_t = plat_ms();                /* a press: on release (a hold switches Bluetooth) */
-        else if (k == B_SAVE) {
+        else if (k == B_PLAY)
+            play_toggle();
+        else if (k == B_HOME)
+            screen_go(S_HOME);
+        else if (k == B_GLO)
+            screen_go(S_ROOM);
+        else if (k == B_SEL)
+            screen_go(S_SETUP);
+        else if (k == B_SEQ)
+            screen_go(S_FORM);
+        else if (k == B_EDIT)
+            screen_go(S_PLAYER);
+        else if (k == B_SAVE) {              /* milestone 1: only the settings (octave, wave) are stored; rooms come later */
+            scr = S_SAVE;
             if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
                 set_dirty = 0;
                 app_say("SAVED", "");
@@ -324,7 +589,7 @@ static void input(void)
                 app_say("BUTTON", "REC");
         }
     }
-    for (k = 0; k < NE; k++) {               /* an encoder turned: its count; PRESET also changes the wave */
+    for (k = 0; k < NE; k++) {               /* an encoder turned: K1..K4 change this screen's values */
         char t[12];
         if ((e = plat_enc((int)k)) == 0)
             continue;
@@ -338,6 +603,11 @@ static void input(void)
             set.wave ^= 1u;
             set_dirty = 1;
             app_say("WAVE", WAVE_NAME[set.wave]);
+        } else if (k >= EN_K1 && k <= EN_K4 && scr != S_SAVE) {
+            knob_turn(k - EN_K1, e);
+        } else if (k == EN_SELECT && scr == S_PLAYER) {
+            pl = (uint8_t)(((int32_t)pl + e) & 3);
+            app_say("PLAYER", PL_NAME[pl]);
         } else {
             int_text(ui.turns[k], t);
             app_say(ENC_NAME[k], t);
@@ -348,109 +618,205 @@ static void input(void)
     ui.keys = keys;
     ui.btn = btn;
     plat_glow(1);                            /* the unlit buttons glow, readable in the dark */
-    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u), keys);
+    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u) | 1u << SCR_BTN[scr] | (clk.play ? 1u << B_PLAY : 0u), keys);
 }
 
 void app_input_only(void) { input(); }
 
-static void cell(int32_t x, int32_t y, int32_t w, const char *s, int on)   /* a labelled box, lit when on */
+/* ------------------------------------------------------------------ screens --- */
+/* drawn in three strips of 80 rows: every call draws the whole screen, the canvas keeps its own rows */
+static int32_t sy;
+static void qr(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c) { cv_rect(x, y - sy, w, h, c); }
+static int32_t qt(int32_t x, int32_t y, const felucca_font_t *f, const char *s, uint16_t c)
 {
-    cv_rect(x, y, w, 18, on ? C_HI : C_LINE);
-    cv_text(x + (w - text_w(&FONT_XS, s)) / 2, y + 2, &FONT_XS, s, on ? C_BLACK : C_GRAY);
+    return cv_text(x, y - sy, f, s, c);
+}
+static void ql(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c) { cv_line(x0, y0 - sy, x1, y1 - sy, c); }
+static void qframe(int32_t x, int32_t y, int32_t w, int32_t h, int32_t t, uint16_t c)
+{
+    qr(x, y, w, t, c);
+    qr(x, y + h - t, w, t, c);
+    qr(x, y, t, h, c);
+    qr(x + w - t, y, t, h, c);
+}
+static void qright(int32_t x, int32_t y, const felucca_font_t *f, const char *s, uint16_t c)
+{
+    qt(x - text_w(f, s), y, f, s, c);
 }
 
-static void key_cell(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t k, uint16_t off)
+static void draw_title(const char *name, const char *right)
 {
-    int32_t v, p;
-    cv_rect(x, y, w, h, off);
-    if (!(ui.keys >> k & 1u))
+    qt(10, 8, &FONT_B, name, C_WHITE);
+    if (right[0])
+        qright(230, 12, &FONT_XS, right, Q_G2);
+}
+
+static void draw_knobs(void)                 /* the bottom strip, the same on every screen: four labels and numbers */
+{
+    uint32_t i, now = plat_ms();
+    char t[24];
+    qr(10, 206, 220, 1, Q_G1);
+    if (scr == S_SAVE)
         return;
-    v = (ui.vel[k] * h + 126) / 127;
-    p = (ui.prs[k] * h + 126) / 127;
-    cv_rect(x, y + h - v, w, v, C_HI);
-    if (p)
-        cv_rect(x + 2, y + h - p, w - 4, p, C_WHITE);
+    for (i = 0; i < 4u; i++) {
+        int32_t x = 10 + (int32_t)i * 56;
+        int lit = ui.turned_at[EN_K1 + i] && now - ui.turned_at[EN_K1 + i] < 400u;
+        vtext(scr, i, t, 1);
+        qt(x, 213, &FONT_XS, PARAMS[scr][i].name, lit ? C_WHITE : Q_G2);
+        qt(x, text_w(&FONT_S, t) > 52 ? 228 : 225, text_w(&FONT_S, t) > 52 ? &FONT_XS : &FONT_S, t,
+           lit ? Q_RED : C_WHITE);   /* a long word (PHRYGIAN) in the small face: it stays in its column */
+    }
+}
+
+static void draw_home(void)
+{
+    uint32_t i, now = plat_ms(), note = voice_note >= 0;
+    char t[24];
+    int32_t x0 = 10, w = 220, px, py, prev_x = 0, prev_y = 0;
+    draw_title(MOD_NAME[clk.mod], "");
+    t[0] = 0;
+    if (clk.play) {
+        text_cat(t, "BAR ");
+        int_text((int32_t)(clk.milli / 1000u) + 1, t + 4);
+    } else {
+        text_cat(t, "STOPPED");
+    }
+    qright(230, 12, &FONT_XS, t, clk.play ? Q_G3 : Q_G2);
+    /* the arc: a thin curve over the cycle, a red dot where the quartet is */
+    qr(x0, 56, w, 1, Q_G1);
+    for (i = 0; i <= NMOD; i++) {
+        uint32_t bar = mod_bound(i);
+        int32_t v = i ? MOD_END[i - 1u] : ARC_START;
+        px = x0 + (int32_t)(w * bar / cycle_bars());
+        py = 55 - v * 20 / 100;
+        if (i)
+            ql(prev_x, prev_y, px, py, Q_G3);
+        prev_x = px;
+        prev_y = py;
+    }
+    px = x0 + (int32_t)((uint64_t)w * clk.milli / (cycle_bars() * 1000u));
+    py = 55 - (int32_t)arc_at(clk.milli) * 20 / 100;
+    qr(px - 2, py - 2, 5, 5, Q_RED);
+    /* the four players, a quadrant each */
+    for (i = 0; i < 4u; i++) {
+        int32_t qx = 10 + (int32_t)(i & 1u) * 114, qy = 64 + (int32_t)(i >> 1) * 72, aw;
+        uint32_t role = role_of(i), act = activity_of(i);
+        int lead = role == R_LEAD, flash = now < ui.flash_until[i];
+        uint16_t tc = role == R_REST ? Q_G2 : C_WHITE;
+        if (flash)
+            qr(qx, qy, 106, 66, Q_FLASH);
+        qframe(qx, qy, 106, 66, lead ? 2 : 1, lead ? Q_RED : Q_G1);
+        qt(qx + 8, qy + 8, &FONT_XS, PL_NAME[i], tc);
+        qt(qx + 8, qy + 24, &FONT_S, ROLE_NAME[role], lead ? Q_RED : (role == R_REST ? Q_G2 : Q_G3));
+        aw = (int32_t)act * 90 / 100;
+        qr(qx + 8, qy + 54, 90, 1, Q_G1);
+        qr(qx + 8, qy + 53, aw, 3, role == R_REST ? Q_G2 : C_WHITE);
+        if (i == 3u && note) {               /* the melodist stands in for the keys until the players come */
+            note_name(voice_note, t);
+            qright(qx + 98, qy + 8, &FONT_XS, t, Q_RED);
+        }
+    }
+    draw_knobs();
+}
+
+static void draw_room(void)                  /* a room that grows with ROOM, four players in it */
+{
+    static const int8_t DX[4] = {-1, 1, -1, 1}, DY[4] = {-1, -1, 1, 1};
+    int32_t size = 30 + val[S_ROOM][0] * 100 / 99, cx = 120, cy = 128, i, r, g;
+    char t[24];
+    draw_title("ROOM", SCR_SOON[S_ROOM]);
+    g = 70 + val[S_ROOM][2];                 /* MATTER: the walls grow softer (dimmer) the higher it goes */
+    g = 200 - g;
+    qframe(cx - size, cy - size * 3 / 4, size * 2, size * 3 / 2, 2, RGB((uint32_t)g, (uint32_t)g, (uint32_t)g + 6u));
+    r = 6 + val[S_ROOM][3] * size / 200;     /* ORBIT: the players spread from the middle */
+    for (i = 0; i < 4; i++) {
+        int32_t d = 215 - val[S_ROOM][1] * 2;   /* DISTANCE: the further, the fainter */
+        qr(cx + DX[i] * r - 3, cy + DY[i] * r * 3 / 4 - 3, 6, 6, RGB((uint32_t)d, (uint32_t)d, (uint32_t)d));
+    }
+    qr(cx - 1, cy + size * 3 / 4 + 10, 2, 2, Q_RED);   /* you, the listener */
+    (void)t;
+    draw_knobs();
+}
+
+static void draw_setup(void)
+{
+    char t[24];
+    draw_title("SETUP", "");
+    qt(10, 70, &FONT_B, KEY_NAME[val[S_SETUP][0]], C_WHITE);
+    qt(10 + text_w(&FONT_B, KEY_NAME[val[S_SETUP][0]]) + 12, 70, &FONT_B, MODE_NAME[val[S_SETUP][1]], Q_G3);
+    int_text(val[S_SETUP][2], t);
+    text_cat(t, " BPM");
+    qt(10, 110, &FONT_S, t, C_WHITE);
+    qt(10, 130, &FONT_S, val[S_SETUP][3] ? "6/4" : "4/4", Q_G3);
+    draw_knobs();
+}
+
+static void draw_form(void)
+{
+    char t[24], a[8], b[8];
+    draw_title("FORM", SCR_SOON[S_FORM]);
+    pad4_text(val[S_FORM][0], a);
+    pad4_text(val[S_FORM][1], b);
+    t[0] = 0;
+    text_cat(t, a);
+    text_cat(t, "-");
+    text_cat(t, b);
+    qt(10, 70, &FONT_B, t, C_WHITE);
+    qt(10, 92, &FONT_XS, seed_rolled ? "SEED, ROLLED BY PLAY" : (val[S_FORM][0] || val[S_FORM][1] ? "SEED, TYPED" : "0000-0000 ROLLS A NEW SEED ON PLAY"),
+       Q_G2);
+    t[0] = 0;
+    int_text(val[S_FORM][2], t);
+    text_cat(t, " MIN CYCLE");
+    qt(10, 130, &FONT_S, t, Q_G3);
+    draw_knobs();
+}
+
+static void draw_player(void)
+{
+    char t[24];
+    uint32_t role = role_of(pl);
+    draw_title("PLAYER", SCR_SOON[S_PLAYER]);
+    qt(10, 64, &FONT_B, PL_NAME[pl], C_WHITE);
+    qt(10, 92, &FONT_S, ROLE_NAME[role], role == R_LEAD ? Q_RED : Q_G3);
+    qt(10, 116, &FONT_XS, "SELECT CHOOSES THE PLAYER", Q_G2);
+    (void)t;
+    draw_knobs();
+}
+
+static void draw_save(void)
+{
+    draw_title("SAVE", SCR_SOON[S_SAVE]);
+    qt(10, 80, &FONT_B, "SAVED", C_WHITE);
+    qt(10, 110, &FONT_XS, "OCTAVE AND WAVE ARE STORED.", Q_G3);
+    qt(10, 124, &FONT_XS, "ROOMS, WITH THEIR SEED, COME LATER.", Q_G2);
+    draw_knobs();
 }
 
 static void draw(void)
 {
     char t[24];
-    int32_t note = voice_note;
-    uint32_t i, now = plat_ms(), pct = plat_master() * 100u / 4096u;
-    static const uint8_t WK[16] = PLAT_WHITE_KEYS, BK[11] = PLAT_BLACK_KEYS;
-    /* the header: the name and the note, or a message for a moment */
-    cv_begin(240, 32, C_BLACK);
-    if (now < ui.msg_until) {
-        int32_t x = cv_text(10, 6, &FONT_B, ui.msg[0], C_WHITE);
-        cv_text(x + 8, 6, &FONT_B, ui.msg[1], C_HI);
-    } else {
-        int32_t x = cv_text(10, 6, &FONT_B, APP_NAME, C_WHITE);
-        if (FM1B_BLE)                        /* Bluetooth: grey while it waits, lit while a computer is connected */
-            x = cv_text(x + 8, 10, &FONT_XS, "BLE", plat_ble_connected() ? C_HI : C_DIM);
-        if (FM1B_BLE_CENTRAL)                /* a Bluetooth MIDI device: lit while connected */
-            cv_text(x + 6, 10, &FONT_XS, "DEV", plat_ble_device() == BLE_DEV_READY ? C_HI : C_DIM);
-        if (note >= 0) {                     /* the note, and the last key's velocity and pressure */
+    int32_t y;
+    uint32_t now = plat_ms();
+    for (sy = 0; sy < 240; sy += 80) {
+        cv_begin(240, 80, C_BLACK);
+        switch (scr) {
+        case S_ROOM: draw_room(); break;
+        case S_SETUP: draw_setup(); break;
+        case S_FORM: draw_form(); break;
+        case S_PLAYER: draw_player(); break;
+        case S_SAVE: draw_save(); break;
+        default: draw_home(); break;
+        }
+        if (now < ui.msg_until) {            /* a message for a moment, in the title's place */
             int32_t x;
-            note_name(note, t);
-            x = 230 - text_w(&FONT_B, t);
-            cv_text(x, 6, &FONT_B, t, C_HI);
-            if (ui.keys >> ui.last_key & 1u) {
-                char n[24] = "V ";
-                int_text(ui.vel[ui.last_key], t);
-                text_cat(n, t);
-                text_cat(n, "  P ");
-                int_text(ui.prs[ui.last_key], t);
-                text_cat(n, t);
-                cv_text(x - 12 - text_w(&FONT_XS, n), 10, &FONT_XS, n, C_GRAY);
-            }
+            qr(0, 0, 240, 28, C_BLACK);
+            x = qt(10, 8, &FONT_B, ui.msg[0], C_WHITE);
+            qt(x + 8, 8, &FONT_B, ui.msg[1], Q_RED);
         }
+        cv_blit(0, (uint32_t)sy);
     }
-    cv_blit(0, 0);
-    /* the buttons, 4 to a row, lit while held; the encoders and their counts, lit for a moment after a turn */
-    cv_begin(240, 144, C_BLACK);
-    for (i = 0; i < NB; i++)
-        cell(4 + (int32_t)(i % 4u) * 58, (int32_t)(i / 4u) * 21, 56, BTN_NAME[i], (ui.btn >> i) & 1u);
-    for (i = 0; i < NE; i++) {
-        int32_t x = 4 + (int32_t)(i % 4u) * 58, y = 88 + (int32_t)(i / 4u) * 28;
-        int lit = ui.turned_at[i] && now - ui.turned_at[i] < 300u;
-        cv_text(x, y, &FONT_XS, ENC_NAME[i], lit ? C_HI : C_GRAY);
-        int_text(ui.turns[i], t);
-        cv_text(x, y + 13, &FONT_XS, t, lit ? C_WHITE : C_DIM);
-    }
-    cv_blit(0, 36);
-    /* the keys, black above white: a held key fills to its velocity (amber), its pressure over that (white) */
-    cv_begin(240, 60, C_BLACK);
-    for (i = 0; i < 16u; i++)
-        key_cell(4 + (int32_t)i * 14, 14, 13, 14, WK[i], C_DIM);
-    for (i = 0; i < 11u; i++) {
-        static const uint8_t AT[11] = {0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14};   /* the white key each one follows */
-        key_cell(4 + (int32_t)AT[i] * 14 + 8, 0, 11, 12, BK[i], C_LINE);
-    }
-    octave_text(t);
-    cv_text(4, 36, &FONT_XS, "OCT", C_GRAY);
-    cv_text(30, 36, &FONT_XS, t, C_HI);
-    cv_text(64, 36, &FONT_XS, "PRESET", C_GRAY);
-    cv_text(112, 36, &FONT_XS, WAVE_NAME[set.wave], C_HI);
-    if (midi_count) {                        /* the last MIDI message in, and where from */
-        static const char *const PORT[NPORTS] = {"USB", "BLE", "TRS"};
-        static const char HEX[] = "0123456789ABCDEF";
-        uint32_t m = midi_last, b;
-        char h[12];
-        for (b = 0; b < 3u; b++) {
-            uint32_t v = (m >> (8u + 8u * b)) & 0xFFu;
-            h[3 * b] = HEX[v >> 4];
-            h[3 * b + 1] = HEX[v & 15u];
-            h[3 * b + 2] = b < 2u ? ' ' : 0;
-        }
-        cv_text(4, 48, &FONT_XS, "MIDI IN", C_GRAY);
-        cv_text(52, 48, &FONT_XS, midi_last_port < NPORTS ? PORT[midi_last_port] : "", C_HI);
-        cv_text(82, 48, &FONT_XS, h, C_WHITE);
-    }
-    cv_text(178, 36, &FONT_XS, "VOL", C_GRAY);
-    int_text((int32_t)pct, t);
-    text_cat(t, "%");
-    cv_text(204, 36, &FONT_XS, t, C_HI);
-    cv_blit(0, 180);
+    (void)t;
+    (void)y;
 }
 
 void app_ui_init(void)
@@ -462,9 +828,26 @@ void app_ui_init(void)
 
 void app_frame(void)
 {
-    static uint32_t last_pct, lit_until, last_ble, last_midi;
+    static uint32_t last_pct, lit_until, last_ble, last_midi, last_bar = 0xFFFFFFFFu;
+    static int32_t last_note = -1;
     uint32_t i, now = plat_ms(), pct = plat_master() * 100u / 4096u;
     input();
+    if (clock_tick(now))
+        ui.redraw = 1;
+    if (clk.milli / 1000u != last_bar) {
+        last_bar = clk.milli / 1000u;
+        ui.redraw = 1;
+    }
+    if (voice_note >= 0 && voice_note != last_note) {   /* the melodist's quadrant flashes when a key plays */
+        ui.flash_until[3] = now + 160u;
+        ui.redraw = 1;
+    }
+    last_note = voice_note;
+    for (i = 0; i < 4u; i++)
+        if (ui.flash_until[i] && now >= ui.flash_until[i]) {
+            ui.flash_until[i] = 0;
+            ui.redraw = 1;
+        }
     speak();
     for (i = 0; i < NE; i++)                 /* an encoder's light goes out */
         if (ui.turned_at[i] && now - ui.turned_at[i] < 400u && now > lit_until)
@@ -532,6 +915,24 @@ int app_expect(const char *what, int *got)
         *got = ui.prs[ui.last_key];
     else if (!strncmp(what, "turns", 5))    /* turnsN: encoder N's count (plat.h EN_*) */
         *got = ui.turns[atoi(what + 5) % NE];
+    else if (!strcmp(what, "screen"))        /* 0 HOME, 1 ROOM, 2 SETUP, 3 FORM, 4 PLAYER, 5 SAVE */
+        *got = scr;
+    else if (!strcmp(what, "player"))
+        *got = pl;
+    else if (!strcmp(what, "play"))
+        *got = clk.play;
+    else if (!strcmp(what, "module"))
+        *got = clk.mod;
+    else if (!strcmp(what, "bar"))           /* the bar, from 0 */
+        *got = (int)(clk.milli / 1000u);
+    else if (!strcmp(what, "seedA"))
+        *got = val[S_FORM][0];
+    else if (!strcmp(what, "seedB"))
+        *got = val[S_FORM][1];
+    else if (!strncmp(what, "val", 3))      /* valN: the showing screen's Nth value (K1 is 0) */
+        *got = *vp(scr, (uint32_t)atoi(what + 3) & 3u);
+    else if (!strncmp(what, "role", 4))     /* roleN: player N's role now (0 lead, 1 support, 2 comp, 3 rest) */
+        *got = (int)role_of((uint32_t)atoi(what + 4) & 3u);
     else
         return 0;
     return 1;
