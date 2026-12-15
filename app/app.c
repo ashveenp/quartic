@@ -144,7 +144,7 @@ static void model_defaults(void)
     for (i = 0; i < 4u; i++) {
         pval[i][0] = TALK[i];
         pval[i][1] = LOOSE[i];
-        pval[i][2] = i == 2u ? 0 : i == 3u ? 0 : PARAMS[S_PLAYER][2].def;   /* keys: PAD, melodist: TINE EP */
+        pval[i][2] = i == 2u ? 0 : i == 3u ? 1 : PARAMS[S_PLAYER][2].def;   /* keys: PAD, melodist: SOFT TINE */
         pval[i][3] = PARAMS[S_PLAYER][3].def;
     }
     scr = S_HOME;
