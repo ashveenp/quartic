@@ -291,6 +291,7 @@ static struct {
 #define Q_G2 RGB(92, 92, 98)                 /* labels */
 #define Q_G3 RGB(170, 170, 176)              /* secondary text */
 static const uint16_t Q_FLASH = RGB(44, 44, 50);
+static const uint16_t Q_GLOW = RGB(46, 8, 8);   /* the leader's quadrant glows a faint red */
 
 static void text_cat(char *d, const char *s)
 {
@@ -662,9 +663,9 @@ static void draw_knobs(void)                 /* the bottom strip, the same on ev
         int32_t x = 10 + (int32_t)i * 56;
         int lit = ui.turned_at[EN_K1 + i] && now - ui.turned_at[EN_K1 + i] < 400u;
         vtext(scr, i, t, 1);
-        qt(x, 213, &FONT_XS, PARAMS[scr][i].name, lit ? C_WHITE : Q_G2);
-        qt(x, text_w(&FONT_S, t) > 52 ? 228 : 225, text_w(&FONT_S, t) > 52 ? &FONT_XS : &FONT_S, t,
-           lit ? Q_RED : C_WHITE);   /* a long word (PHRYGIAN) in the small face: it stays in its column */
+        const felucca_font_t *f = text_w(&FONT_B, t) <= 52 ? &FONT_B : (text_w(&FONT_S, t) <= 52 ? &FONT_S : &FONT_XS);
+        qt(x, 211, &FONT_XS, PARAMS[scr][i].name, lit ? C_WHITE : Q_G2);
+        qt(x, f == &FONT_B ? 221 : (f == &FONT_S ? 224 : 227), f, t, lit ? Q_RED : C_WHITE);   /* bold; a long word (PHRYGIAN) in a smaller face stays in its column */
     }
 }
 
@@ -683,20 +684,22 @@ static void draw_home(void)
     }
     qright(230, 12, &FONT_XS, t, clk.play ? Q_G3 : Q_G2);
     /* the arc: a thin curve over the cycle, a red dot where the quartet is */
-    qr(x0, 56, w, 1, Q_G1);
+    qr(x0, 58, w, 2, Q_G1);
     for (i = 0; i <= NMOD; i++) {
         uint32_t bar = mod_bound(i);
         int32_t v = i ? MOD_END[i - 1u] : ARC_START;
         px = x0 + (int32_t)(w * bar / cycle_bars());
         py = 55 - v * 20 / 100;
-        if (i)
+        if (i) {
             ql(prev_x, prev_y, px, py, Q_G3);
+            ql(prev_x, prev_y + 1, px, py + 1, Q_G3);
+        }
         prev_x = px;
         prev_y = py;
     }
     px = x0 + (int32_t)((uint64_t)w * clk.milli / (cycle_bars() * 1000u));
     py = 55 - (int32_t)arc_at(clk.milli) * 20 / 100;
-    qr(px - 2, py - 2, 5, 5, Q_RED);
+    qr(px - 4, py - 4, 9, 9, Q_RED);
     /* the four players, a quadrant each */
     for (i = 0; i < 4u; i++) {
         int32_t qx = 10 + (int32_t)(i & 1u) * 114, qy = 64 + (int32_t)(i >> 1) * 72, aw;
@@ -705,15 +708,17 @@ static void draw_home(void)
         uint16_t tc = role == R_REST ? Q_G2 : C_WHITE;
         if (flash)
             qr(qx, qy, 106, 66, Q_FLASH);
-        qframe(qx, qy, 106, 66, lead ? 2 : 1, lead ? Q_RED : Q_G1);
-        qt(qx + 8, qy + 8, &FONT_XS, PL_NAME[i], tc);
-        qt(qx + 8, qy + 24, &FONT_S, ROLE_NAME[role], lead ? Q_RED : (role == R_REST ? Q_G2 : Q_G3));
-        aw = (int32_t)act * 90 / 100;
-        qr(qx + 8, qy + 54, 90, 1, Q_G1);
-        qr(qx + 8, qy + 53, aw, 3, role == R_REST ? Q_G2 : C_WHITE);
+        else if (lead)
+            qr(qx, qy, 106, 66, Q_GLOW);
+        qframe(qx, qy, 106, 66, lead ? 4 : 2, lead ? Q_RED : Q_G1);
+        qt(qx + 10, qy + 9, &FONT_XS, PL_NAME[i], tc);
+        qt(qx + 10, qy + 21, &FONT_B, ROLE_NAME[role], lead ? Q_RED : (role == R_REST ? Q_G2 : C_WHITE));
+        aw = (int32_t)act * 86 / 100;
+        qr(qx + 10, qy + 50, 86, 6, Q_G1);
+        qr(qx + 10, qy + 50, aw, 6, role == R_REST ? Q_G2 : C_WHITE);
         if (i == 3u && note) {               /* the melodist stands in for the keys until the players come */
             note_name(voice_note, t);
-            qright(qx + 98, qy + 8, &FONT_XS, t, Q_RED);
+            qright(qx + 96, qy + 9, &FONT_XS, t, Q_RED);
         }
     }
     draw_knobs();
@@ -725,15 +730,15 @@ static void draw_room(void)                  /* a room that grows with ROOM, fou
     int32_t size = 30 + val[S_ROOM][0] * 100 / 99, cx = 120, cy = 128, i, r, g;
     char t[24];
     draw_title("ROOM", SCR_SOON[S_ROOM]);
-    g = 70 + val[S_ROOM][2];                 /* MATTER: the walls grow softer (dimmer) the higher it goes */
-    g = 200 - g;
-    qframe(cx - size, cy - size * 3 / 4, size * 2, size * 3 / 2, 2, RGB((uint32_t)g, (uint32_t)g, (uint32_t)g + 6u));
+    g = 215 - val[S_ROOM][2] * 100 / 99;     /* MATTER: the walls grow thicker and softer (dimmer) the higher it goes */
+    qframe(cx - size, cy - size * 3 / 4, size * 2, size * 3 / 2, 2 + val[S_ROOM][2] * 18 / 99,
+           RGB((uint32_t)g, (uint32_t)g, (uint32_t)g + 6u));
     r = 6 + val[S_ROOM][3] * size / 200;     /* ORBIT: the players spread from the middle */
     for (i = 0; i < 4; i++) {
         int32_t d = 215 - val[S_ROOM][1] * 2;   /* DISTANCE: the further, the fainter */
-        qr(cx + DX[i] * r - 3, cy + DY[i] * r * 3 / 4 - 3, 6, 6, RGB((uint32_t)d, (uint32_t)d, (uint32_t)d));
+        qr(cx + DX[i] * r - 5, cy + DY[i] * r * 3 / 4 - 5, 10, 10, RGB((uint32_t)d, (uint32_t)d, (uint32_t)d));
     }
-    qr(cx - 1, cy + size * 3 / 4 + 10, 2, 2, Q_RED);   /* you, the listener */
+    qr(cx - 3, cy + size * 3 / 4 + 12, 6, 6, Q_RED);   /* you, the listener */
     (void)t;
     draw_knobs();
 }
@@ -742,12 +747,12 @@ static void draw_setup(void)
 {
     char t[24];
     draw_title("SETUP", "");
-    qt(10, 70, &FONT_B, KEY_NAME[val[S_SETUP][0]], C_WHITE);
-    qt(10 + text_w(&FONT_B, KEY_NAME[val[S_SETUP][0]]) + 12, 70, &FONT_B, MODE_NAME[val[S_SETUP][1]], Q_G3);
+    qt(10, 52, &FONT_L, KEY_NAME[val[S_SETUP][0]], Q_RED);
+    qt(10 + text_w(&FONT_L, KEY_NAME[val[S_SETUP][0]]) + 14, 52, &FONT_L, MODE_NAME[val[S_SETUP][1]], C_WHITE);
     int_text(val[S_SETUP][2], t);
     text_cat(t, " BPM");
-    qt(10, 110, &FONT_S, t, C_WHITE);
-    qt(10, 130, &FONT_S, val[S_SETUP][3] ? "6/4" : "4/4", Q_G3);
+    qt(10, 130, &FONT_B, t, C_WHITE);
+    qt(10, 156, &FONT_B, val[S_SETUP][3] ? "6/4" : "4/4", Q_G3);
     draw_knobs();
 }
 
@@ -761,13 +766,13 @@ static void draw_form(void)
     text_cat(t, a);
     text_cat(t, "-");
     text_cat(t, b);
-    qt(10, 70, &FONT_B, t, C_WHITE);
-    qt(10, 92, &FONT_XS, seed_rolled ? "SEED, ROLLED BY PLAY" : (val[S_FORM][0] || val[S_FORM][1] ? "SEED, TYPED" : "0000-0000 ROLLS A NEW SEED ON PLAY"),
+    qt(10, 60, &FONT_L, t, C_WHITE);
+    qt(10, 100, &FONT_XS, seed_rolled ? "SEED, ROLLED BY PLAY" : (val[S_FORM][0] || val[S_FORM][1] ? "SEED, TYPED" : "0000-0000 ROLLS A NEW SEED ON PLAY"),
        Q_G2);
     t[0] = 0;
     int_text(val[S_FORM][2], t);
     text_cat(t, " MIN CYCLE");
-    qt(10, 130, &FONT_S, t, Q_G3);
+    qt(10, 140, &FONT_B, t, Q_G3);
     draw_knobs();
 }
 
@@ -776,9 +781,9 @@ static void draw_player(void)
     char t[24];
     uint32_t role = role_of(pl);
     draw_title("PLAYER", SCR_SOON[S_PLAYER]);
-    qt(10, 64, &FONT_B, PL_NAME[pl], C_WHITE);
-    qt(10, 92, &FONT_S, ROLE_NAME[role], role == R_LEAD ? Q_RED : Q_G3);
-    qt(10, 116, &FONT_XS, "SELECT CHOOSES THE PLAYER", Q_G2);
+    qt(10, 56, &FONT_L, PL_NAME[pl], role == R_LEAD ? Q_RED : C_WHITE);
+    qt(10, 100, &FONT_B, ROLE_NAME[role], role == R_LEAD ? Q_RED : Q_G3);
+    qt(10, 130, &FONT_XS, "SELECT CHOOSES THE PLAYER", Q_G2);
     (void)t;
     draw_knobs();
 }
@@ -786,7 +791,7 @@ static void draw_player(void)
 static void draw_save(void)
 {
     draw_title("SAVE", SCR_SOON[S_SAVE]);
-    qt(10, 80, &FONT_B, "SAVED", C_WHITE);
+    qt(10, 70, &FONT_L, "SAVED", C_WHITE);
     qt(10, 110, &FONT_XS, "OCTAVE AND WAVE ARE STORED.", Q_G3);
     qt(10, 124, &FONT_XS, "ROOMS, WITH THEIR SEED, COME LATER.", Q_G2);
     draw_knobs();
