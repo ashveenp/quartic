@@ -25,7 +25,7 @@ All eight open questions in `docs/SPEC.md` are decided: the human conducts the q
 - `words.tsv` has the new screen words.
 - Needed `scripts/cloud_setup.sh` this session (the AC79 SDK files were missing on the fresh machine); it finished with `cloud_setup: done`.
 
-## Milestone 2 (Four voices): built, 2026-12-15, waiting for Ashveen to listen
+## Milestone 2 (Four voices): done, 2026-12-15 (Ashveen listened and approved: "It plays beautifully")
 
 - New file `app/voices.c` (GPL-3.0-only, written fresh, nothing ported from Felucca or Pirogue), included by `app.c`. It holds the four voices, the fixed patterns, a sample-counting clock and the early reverb. `app_render` and `app_panic` moved into it.
 - PLAY starts a render clock (sixteenth-note steps: 16 a bar in 4/4, 24 in 6/4) that loops a 4-bar pattern for each player. The chord changes every 4 bars through the roots 0, 3, 0, 4 of the mode; in the third bar one note of the keys moves a step. The form clock and the patterns are independent for now: the patterns ignore the modules (milestone 3).
