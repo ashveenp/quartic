@@ -36,13 +36,13 @@ static const char *const DRUM_HAT[2][4] = {
  * chord is the degrees 0, 2, 3 and 6 of that root (a stack of fourths), so the bass and the melodist use only those:
  * a note a step away from a held chord note grates. */
 typedef struct { uint8_t bar, step; int8_t rel; uint8_t len; } qev_t;
-static const qev_t BASS_EV[2][8] = {
-    {{0, 0, 0, 13}, {1, 0, 0, 11}, {1, 12, 3, 4}, {2, 0, 0, 8}, {2, 10, -4, 6}, {3, 0, 0, 10}, {3, 12, 3, 4}, {255, 0, 0, 0}},
-    {{0, 0, 0, 20}, {1, 0, 0, 12}, {1, 14, 3, 8}, {2, 0, 0, 10}, {2, 12, -4, 10}, {3, 0, 0, 16}, {3, 18, 3, 6}, {255, 0, 0, 0}},
+static const qev_t BASS_EV[2][10] = {   /* short plucks that land with the kick (steps 0 and 10), so the bass is a pulse and not a drone */
+    {{0, 0, 0, 5}, {0, 10, 0, 3}, {1, 0, 0, 5}, {1, 10, 3, 3}, {2, 0, 0, 5}, {2, 10, -4, 3}, {3, 0, 0, 4}, {3, 10, 3, 2}, {255, 0, 0, 0}, {255, 0, 0, 0}},
+    {{0, 0, 0, 8}, {0, 12, 0, 5}, {1, 0, 0, 8}, {1, 12, 3, 5}, {2, 0, 0, 8}, {2, 12, -4, 5}, {3, 0, 0, 6}, {3, 12, 3, 4}, {255, 0, 0, 0}, {255, 0, 0, 0}},
 };
-static const qev_t MEL_EV[2][9] = {
-    {{0, 4, 3, 5}, {0, 10, 2, 4}, {1, 2, 0, 10}, {2, 6, 3, 3}, {2, 10, 6, 3}, {2, 14, 3, 2}, {3, 0, 2, 9}, {255, 0, 0, 0}, {255, 0, 0, 0}},
-    {{0, 6, 3, 6}, {0, 16, 2, 6}, {1, 4, 0, 14}, {2, 8, 3, 4}, {2, 14, 6, 4}, {2, 20, 3, 3}, {3, 0, 2, 14}, {255, 0, 0, 0}, {255, 0, 0, 0}},
+static const qev_t MEL_EV[2][9] = {   /* shorter notes than before, so the line speaks in the gaps and lets go */
+    {{0, 4, 3, 3}, {0, 10, 2, 3}, {1, 2, 0, 6}, {2, 6, 3, 2}, {2, 10, 6, 2}, {2, 14, 3, 2}, {3, 0, 2, 5}, {255, 0, 0, 0}, {255, 0, 0, 0}},
+    {{0, 6, 3, 4}, {0, 16, 2, 4}, {1, 4, 0, 8}, {2, 8, 3, 3}, {2, 14, 6, 3}, {2, 20, 3, 3}, {3, 0, 2, 8}, {255, 0, 0, 0}, {255, 0, 0, 0}},
 };
 static const int8_t CHORD_ROOT[4] = {0, 3, 0, 4};   /* the chord's root (a degree of the mode) in each 4-bar round */
 static const uint8_t SCALE[4][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 6, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10}, {0, 1, 3, 5, 7, 8, 10}};
@@ -312,11 +312,17 @@ static void step_fire(void)
             fm6_part_on(&F_KEYS, i, 48 + key + scale_semis(kd + (int32_t)i * 3), 100);
         hit(2);
     }
-    if (bar == 2u && s == 0u) {              /* one note moves a step */
-        fm6_part_on(&F_KEYS, 3u, 48 + key + scale_semis(kd + 10), 100);
+    if (bar == 1u && s == ns / 2u) {         /* the chord lets go halfway through bar 2: a gap for the others */
+        for (i = 0; i < 4u; i++)
+            fm6_part_off(&F_KEYS, i);
+    }
+    if (bar == 2u && s == 0u) {              /* it comes back softer with one note moved a step, and goes again before the bar ends */
+        for (i = 0; i < 3u; i++)
+            fm6_part_on(&F_KEYS, i, 48 + key + scale_semis(kd + (int32_t)i * 3), 75);
+        fm6_part_on(&F_KEYS, 3u, 48 + key + scale_semis(kd + 10), 75);
         hit(2);
     }
-    if (bar == 3u && s == ns - 4u) {         /* the chord lets go a beat early, so the next one starts clean */
+    if (bar == 2u && s == ns * 3u / 4u) {
         for (i = 0; i < 4u; i++)
             fm6_part_off(&F_KEYS, i);
     }
