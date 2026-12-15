@@ -77,6 +77,7 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
    - SETUP: KEY, MODE, TEMPO, METER.
    - FORM: SEED (first half), SEED (second half), LENGTH, DRIFT. The seed 0000-0000 is two knobs of four digits each.
    - PLAYER (SELECT chooses the player): how often it plays, how loose its timing is, tone, level (names settled in milestone 4).
+   - Presets per player (agreed with Ashveen 2026-12-15, to be planned with milestone 4): TONE becomes a list of presets for each player, not one shared pool. Picks so far: bass PLUCK, keys PAD (FM6), melodist CHIP OST (Sillon-style). Others tried and set aside are in git history at commit 6eb7f28 (KOTO, WURLI and GLASS were liked on the lead and keys).
    - SAVE: slot and confirmation.
    - Buttons for SETUP, FORM and PLAYER are settled in the milestone 1 plan.
    - Look: ECM covers. Minimalist and stylish: a black background, white and gray text, red as the only accent (the leader, the arc's dot, the playhead), lots of empty space, small clean type. The screen reader's words (`words.tsv`) are updated with every screen.
