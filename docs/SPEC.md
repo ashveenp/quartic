@@ -1,6 +1,6 @@
-# QUARTIC: specification (draft 0.1)
+# QUARTIC: specification (draft 0.2, milestone 0 decisions made)
 
-Draft. Written in the scaffold session from Ashveen's one-paragraph brief. Everything under "Open questions" is undecided.
+Draft. Written in the scaffold session from Ashveen's one-paragraph brief; the open questions were answered in milestone 0 (see Decisions). Decisions can be revised as we go.
 
 ## What it is
 
@@ -71,6 +71,16 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
 
 7. **Porting (decided 2026-12-15).** Nothing is ported from Pirogue now: Pirogue is also at the scaffold stage (its `app.c` is still the template; drum voices, effects and mixing exist only as plans in its SPEC). Quartic's voices come from Felucca (github.com/hugelton/Felucca, GPL-3.0-only), as Pirogue's do, but tuned differently: Pirogue is soft, dull, heavy and worn; Quartic's drums are crisp, small and detailed (audible ghost notes, glitch), and bass, keys and melodist are warm and clean. Reverb is the piece to plan around, because the ROOM screen rests on it and it is the most expensive effect: a feedback delay network (short echoes feeding each other) at a reduced rate, with DISTANCE, MATTER and ORBIT on top. Quartic and Pirogue should share one reverb. Quartic will probably reach sound first, so Pirogue will likely borrow from Quartic; check with Ashveen before copying code between the two. Every ported file keeps its original header and gets a line in `LICENSING.md`. Each voice must be cheap enough for the render to work on one core and on two. Placement: drums in milestone 2 (with a simple early reverb so the quartet is heard in a room from the start), the full ROOM reverb in milestone 4.
 
+8. **Screens and look (decided 2026-12-15; open to revision as we go).** The screen is 240 by 240. Every parameter screen has exactly four knob parameters (K1 to K4), with labels and plain numbers; SAVE is the one exception (a confirmation screen).
+   - HOME: a 2x2 grid, one quadrant per player (DRUMS, BASS, KEYS, MELODIST). Each shows the name, the current role in one word (LEAD, SUPPORT, COMP, REST), a small bar for how busy the player is, and a soft flash when it plays a note. The leader's quadrant gets a brighter border; a resting player's quadrant dims almost to nothing, so a call and response shows as a glow passing between corners. A strip across the top shows the module name, the bar count and a thin curve of the 8-minute arc with a dot marking the position. The bottom strip shows the four knob labels and values. HOME's knobs are the conductor's: DENSITY, TENSION, LEAD, MODULE (turn to choose, press to ask); the exact mapping is settled in milestone 5.
+   - ROOM (GLO): ROOM, DISTANCE, MATTER, ORBIT.
+   - SETUP: KEY, MODE, TEMPO, METER.
+   - FORM: SEED (first half), SEED (second half), LENGTH, DRIFT. The seed 0000-0000 is two knobs of four digits each.
+   - PLAYER (SELECT chooses the player): how often it plays, how loose its timing is, tone, level (names settled in milestone 4).
+   - SAVE: slot and confirmation.
+   - Buttons for SETUP, FORM and PLAYER are settled in the milestone 1 plan.
+   - Look: ECM covers. Minimalist and stylish: a black background, white and gray text, red as the only accent (the leader, the arc's dot, the playhead), lots of empty space, small clean type. The screen reader's words (`words.tsv`) are updated with every screen.
+
 ## Open questions for milestone 0
 
 1. ~~What does the human control?~~ Decided, see above.
@@ -80,7 +90,7 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
 5. ~~Form~~ Decided, see above.
 6. ~~Memory~~ Decided, see above.
 7. ~~Porting~~ Decided, see above.
-8. Screens: what the 4 players' state looks like on the FM-1's display.
+8. ~~Screens~~ Decided, see above.
 
 ## Milestones (draft)
 
@@ -93,3 +103,20 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
 6. Polish: manual, screen reader words, site.
 
 Each milestone ends with the emulator published and Ashveen listening.
+
+## Milestone 1 plan (Skeleton), awaiting Ashveen's go-ahead
+
+Goal: a Quartic you can look at and turn, with no musical logic yet. Nothing is installed on hardware; checks run in the host simulator and the browser emulator.
+
+1. **Screens drawn** in the ECM look (black, white, gray, red): HOME (2x2 players with placeholder roles and activity, the top strip with module name, bar count and arc curve, the bottom strip with four knob values), ROOM, SETUP, FORM, PLAYER, SAVE. Anything not built yet says SOON.
+2. **Knobs wired**: K1 to K4 change the four values of whichever screen is showing, and the numbers move on screen. The values live in memory only; nothing is saved (SAVE shows its screen and does nothing until milestone 5).
+3. **Buttons** (proposed, to confirm): HOME = HOME, GLO = ROOM, SEL = SETUP (the button Pirogue uses for scale), SEQ = FORM, EDIT = PLAYER (SELECT chooses the player), SAVE = SAVE, PLAY = start and stop. FX stays free for the echo screen later.
+4. **A quiet clock**: a bar counter at the setup tempo (default 80 BPM, 4/4) walks the ten-module table, so the module name and the arc dot move for real. The players' roles and activity are fixed placeholders. The listening and interplay arrive in milestone 3.
+5. **One voice from the keys**: the template's single voice keeps playing from the keys, set to a soft, warm tone. No players yet.
+6. **Screen reader**: `words.tsv` updated for every new screen.
+7. **Tests**: a new test script for the new screens and knobs. `basic.txt`, `companion.txt` and `screens.txt` must still pass; if a Quartic decision forces a change to one of them (for example, knob behaviour), I ask first.
+8. **End**: build firmware (not installed), host simulator and emulator; publish the emulator; Ashveen looks and listens.
+
+Not in milestone 1: the players, drums, reverb, saving, odd meters, form probabilities.
+
+What Ashveen should try at the end: turn each knob on each screen and watch the numbers; press GLO, SEL, SEQ, EDIT, HOME to move between screens; press PLAY and watch the module name and the red dot move along the arc; play the keys and listen to the voice.

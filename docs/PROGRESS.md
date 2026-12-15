@@ -1,6 +1,6 @@
 # Quartic: progress
 
-Last updated: 2026-12-15 (scaffold session).
+Last updated: 2026-12-15 (milestone 0 session).
 
 ## Scaffold: done
 
@@ -9,9 +9,13 @@ Last updated: 2026-12-15 (scaffold session).
 - Verified here: host simulator builds, `basic.txt`, `companion.txt` and `screens.txt` pass; firmware builds (`quartic.fwsc`, identity FM-1_7400); browser emulator builds. Nothing installed on hardware.
 - `CLAUDE.md`, `LICENSE`, `LICENSING.md`, `README.md` and a first draft of `docs/SPEC.md` written.
 
-## Next: milestone 0 (the spec)
+## Milestone 0 (the spec): decisions made, 2026-12-15
 
-Settle the open questions at the end of `docs/SPEC.md` with Ashveen, then plan milestone 1. Begin with a plan and wait for the go-ahead.
+All eight open questions in `docs/SPEC.md` are decided: the human conducts the quartet; a ROOM screen on GLO (ROOM, DISTANCE, MATTER, ORBIT) and four knobs per screen; meters 4 and 6 first; modal harmony; a 10-module arc of 8 minutes; SAVE stores a room with a seed (0000-0000 rolls a new one on PLAY); Felucca voices, one shared reverb, nothing from Pirogue yet; a 2x2 HOME in an ECM look (black, white, gray, red).
+
+## Next: milestone 1 (Skeleton)
+
+The plan is at the end of `docs/SPEC.md`. Wait for Ashveen's go-ahead before writing code. Still to do later: odd meters, successor probabilities, testing the default form on ambient and IDM material.
 
 ## Ashveen must do by hand
 
