@@ -67,6 +67,8 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
 
 **To do later (not milestone 1):** some successors get probabilities, so the quartet sometimes takes a different branch (for example CALL & RESPONSE sometimes going to STROLL). Fixed successors first; dice once the basics work. Also to test: how the default progression fares with more ambient and IDM material, since the module names and shape lean jazz-like. The module names and the progression are working names and order, open to revision after listening.
 
+6. **Memory (decided 2026-12-15).** SAVE stores a "room" in one of a handful of slots (probably 8; confirm in milestone 1 once the memory the base gives us is known): key, mode, tempo and meter, the four ROOM knobs (ROOM, DISTANCE, MATTER, ORBIT) and the settings of the other four-knob screens, each player's personality settings, the cycle LENGTH, and a seed. Saving happens only on SAVE, never on knob turns. Loading a room and pressing PLAY starts the quartet from OPEN with the same character; with the conductor's hands off, the same seed gives the same performance, and with gestures the performance diverges from the first gesture. The seed is visible and editable on screen. The default seed 0000-0000 means "roll a new random seed when PLAY is pressed" (the rolled seed is then shown, so a performance worth keeping can be saved with its seed). Performances are not stored in v1. A later option: save the seed together with the list of conductor gestures and when they happened (a few dozen numbers), which replays an exact performance.
+
 ## Open questions for milestone 0
 
 1. ~~What does the human control?~~ Decided, see above.
@@ -74,7 +76,7 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
 3. ~~Time~~ Decided, see above.
 4. ~~Harmony~~ Decided, see above.
 5. ~~Form~~ Decided, see above.
-6. Memory: what is saved (a seed, a set of player settings, a recorded performance)?
+6. ~~Memory~~ Decided, see above.
 7. How much of Pirogue's code (drum voices, mixing, effects) to port, given the GPL.
 8. Screens: what the 4 players' state looks like on the FM-1's display.
 
