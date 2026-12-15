@@ -291,6 +291,7 @@ static struct {
 #define Q_G2 RGB(184, 184, 190)                /* labels */
 #define Q_G3 RGB(226, 226, 230)              /* secondary text */
 static const uint16_t Q_FLASH = RGB(44, 44, 50);
+static const uint16_t Q_REST = RGB(88, 88, 94), Q_RESTF = RGB(44, 44, 50);   /* a resting player fades */
 static const uint16_t Q_GLOW = RGB(46, 8, 8);   /* the leader's quadrant glows a faint red */
 
 static void text_cat(char *d, const char *s)
@@ -705,17 +706,17 @@ static void draw_home(void)
         int32_t qx = 10 + (int32_t)(i & 1u) * 114, qy = 64 + (int32_t)(i >> 1) * 72, aw;
         uint32_t role = role_of(i), act = activity_of(i);
         int lead = role == R_LEAD, flash = now < ui.flash_until[i];
-        uint16_t tc = role == R_REST ? Q_G2 : C_WHITE;
+        uint16_t tc = role == R_REST ? Q_REST : C_WHITE;
         if (flash)
             qr(qx, qy, 106, 66, Q_FLASH);
         else if (lead)
             qr(qx, qy, 106, 66, Q_GLOW);
-        qframe(qx, qy, 106, 66, lead ? 4 : 2, lead ? Q_RED : Q_G1);
+        qframe(qx, qy, 106, 66, lead ? 4 : 2, lead ? Q_RED : (role == R_REST ? Q_RESTF : Q_G1));
         qt(qx + 10, qy + 9, &FONT_XS, PL_NAME[i], tc);
-        qt(qx + 10, qy + 21, &FONT_B, ROLE_NAME[role], lead ? Q_RED : (role == R_REST ? Q_G2 : C_WHITE));
+        qt(qx + 10, qy + 21, &FONT_B, ROLE_NAME[role], lead ? Q_RED : (role == R_REST ? Q_REST : C_WHITE));
         aw = (int32_t)act * 86 / 100;
-        qr(qx + 10, qy + 50, 86, 6, Q_G1);
-        qr(qx + 10, qy + 50, aw, 6, role == R_REST ? Q_G2 : C_WHITE);
+        qr(qx + 10, qy + 50, 86, 6, role == R_REST ? Q_RESTF : Q_G1);
+        qr(qx + 10, qy + 50, aw, 6, role == R_REST ? Q_REST : C_WHITE);
         if (i == 3u && note) {               /* the melodist stands in for the keys until the players come */
             note_name(voice_note, t);
             qright(qx + 96, qy + 9, &FONT_XS, t, Q_RED);
