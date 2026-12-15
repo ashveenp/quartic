@@ -8,6 +8,8 @@
  * Everything here runs in the audio interrupt: no screen work, no waiting. The screen side sets sq_play and
  * sq_restart, and reads sq_hit (one counter per player, up one for each note) to flash HOME's quadrants. */
 
+#include "phys_dsp.c"                      /* DaisySP's physical models in integer C, from Felucca (MIT; see LICENSING.md) */
+
 #define QSR 44100.0f
 #define TWO_PI 6.2831853f
 
@@ -83,6 +85,125 @@ static void voices_release(void)             /* PLAY stopped: the sustained voic
     V.mleft = 0;
 }
 
+
+/* --------------------------------------------------------- physical models --- */
+/* The lead and the pad can be played by Felucca's physical models (phys_dsp.c): a bank of resonances (MODAL, bells and
+ * bars; stretched or harmonic) or a plucked string (STRING), kept sounding by a bow: random hits at a given level.
+ * The settings are Felucca's PHYS parameters (0..127): STRC stretch of the partials, BRIT brightness, DAMP decay,
+ * POS strike place, ACC accent, BOW how hard it is bowed (0 = struck once), EXC mixes the exciter in. TONE on the
+ * PLAYER screen picks one of four per player (keys, melodist); TONE 0 is the plain synth voice written above. */
+enum { QM_MODAL, QM_STRING, QM_NONE };
+typedef struct { uint8_t model, strc, brit, damp, pos, acc, bow, exc; float g; } qph_t;   /* g: this sound's level */
+static const char *const LEAD_TONE[4] = {"BREATH", "KALIMBA", "MARIMBA", "BOWED"};
+static const char *const PAD_TONE[4] = {"SOFT", "BOWED", "DRONE", "METAL"};
+static const qph_t LEAD_PH[4] = {
+    {QM_NONE, 0, 0, 0, 0, 0, 0, 0, 1.0f},
+    {QM_MODAL, 34, 16, 56, 100, 90, 0, 48, 0.30f}, /* Felucca's KALIMBA: struck, dull, wooden */
+    {QM_MODAL, 116, 38, 40, 24, 90, 0, 30, 0.9f},  /* Felucca's MARIMBA: a tuned bar, mellow */
+    {QM_MODAL, 34, 30, 92, 10, 80, 70, 0, 2.8f},   /* harmonic partials, bowed: a sustained tone */
+};
+static const qph_t PAD_PH[4] = {
+    {QM_NONE, 0, 0, 0, 0, 0, 0, 0, 1.0f},
+    {QM_MODAL, 34, 20, 100, 10, 70, 50, 0, 6.5f},  /* harmonic partials, bowed softly */
+    {QM_STRING, 56, 12, 110, 20, 60, 70, 0, 6.3f}, /* a bowed string drone */
+    {QM_MODAL, 98, 40, 112, 10, 80, 90, 0, 1.2f},  /* Felucca's BOWED METAL, darker: inharmonic, long */
+};
+static const float PADMIX[4] = {1.0f, 0.45f, 0.35f, 0.35f};   /* how much of the synth pad stays under the model */
+static const float QPH_LEAD_G = 25.0f, QPH_PAD_G = 12.5f;     /* the models' output is small: scaled up here */
+
+typedef struct {
+    uint8_t model, gate, inited;
+    uint32_t f0;                              /* cycles a sample, Q32 */
+    float env;
+    union { px_modal_t m; px_string_t s; } u;
+} qpv_t;
+static qpv_t QV[5];                           /* 0 the lead, 1..4 the pad's notes */
+static float qb_lead[32], qb_padl[32], qb_padr[32];
+
+static void qpv_reset(qpv_t *v, uint32_t model)
+{
+    uint32_t i, *w = (uint32_t *)&v->u;
+    for (i = 0; i < sizeof v->u / 4u; i++)
+        w[i] = 0;
+    v->model = (uint8_t)model;
+    v->inited = 1;
+    if (model == QM_STRING) {
+        v->u.s.rng = rng_s | 1u;
+        v->u.s.src = 1u << 30;
+    } else {
+        v->u.m.rng = rng_s | 1u;
+    }
+}
+static uint32_t hz_q32(float hz) { return (uint32_t)(hz * (4294967296.0f / QSR)); }
+static void qpv_strike(qpv_t *v)              /* a struck or plucked note: the exciter fires at the next block */
+{
+    if (v->model == QM_STRING)
+        v->u.s.trig = 1;
+    else
+        v->u.m.trig = 1;
+}
+
+/* 32 samples of one voice into out[] (added), scaled by gain */
+static void qpv_chunk(qpv_t *v, const qph_t *pr, float *out, float gain)
+{
+    int32_t y[32], ax[32], strc, brit, damp, pos, exc, bow, acc, g;
+    uint32_t i;
+    float att = v->gate ? 0.0006f : 0.0004f;
+    if (pr->model == QM_NONE || !v->f0) {
+        v->env = 0.0f;
+        return;
+    }
+    if (!v->gate && v->env < 0.0005f)
+        return;
+    if (!v->inited || v->model != pr->model)
+        qpv_reset(v, pr->model);   /* (a state never set up has no random seed: the bow would stay silent) */
+    strc = pr->strc * 516;
+    brit = pr->brit * 516;
+    damp = pr->damp * 516;
+    pos = pr->pos;
+    exc = pr->exc * 258;
+    bow = pr->bow * 206;
+    acc = pr->acc * 100 * 4 > 65536 ? 65536 : pr->acc * 100 * 4;
+    g = pr->model == QM_MODAL ? 28000 : 12000;
+    if (pr->model == QM_MODAL) {
+        px_modal_blk_t B = {0};
+        px_modal_block(&B, &v->u.m, v->f0, strc, brit, damp, acc, pos * 129, v->gate ? bow : 0);
+        px_modal_run(&B, &v->u.m, y, ax, 32);
+    } else {
+        px_string_blk_t B = {0};
+        px_string_block(&B, &v->u.s, v->f0, strc, brit, damp, acc, v->gate ? bow : 0, pos * 516);
+        px_string_excite(&B, &v->u.s, ax, 32);
+        px_string_run(&B, &v->u.s, ax, y, 32);
+    }
+    for (i = 0; i < 32u; i++) {
+        float s = (float)px_m(y[i] + px_m(ax[i], exc, 15), g, 20) * (1.0f / 32768.0f);
+        v->env += ((v->gate ? 1.0f : 0.0f) - v->env) * att;
+        out[i] += s * v->env * gain * pr->g;
+    }
+}
+
+/* the four models' next 32 samples: the lead into qb_lead, the pad into qb_padl and qb_padr */
+static void phys_chunk(uint32_t lt, uint32_t pt)
+{
+    static const float PL[4] = {0.8f, 0.45f, 0.8f, 0.45f}, PR[4] = {0.45f, 0.8f, 0.45f, 0.8f};
+    uint32_t i, j;
+    float tmp[32];
+    for (i = 0; i < 32u; i++)
+        qb_lead[i] = qb_padl[i] = qb_padr[i] = 0.0f;
+    QV[0].gate = V.mleft > 0u;
+    qpv_chunk(&QV[0], &LEAD_PH[lt], qb_lead, QPH_LEAD_G);
+    for (j = 0; j < 4u; j++) {
+        for (i = 0; i < 32u; i++)
+            tmp[i] = 0.0f;
+        QV[1 + j].gate = V.kgate > 0.5f;
+        qpv_chunk(&QV[1 + j], &PAD_PH[pt], tmp, QPH_PAD_G);
+        for (i = 0; i < 32u; i++) {
+            qb_padl[i] += tmp[i] * PL[j];
+            qb_padr[i] += tmp[i] * PR[j];
+        }
+    }
+}
+
 static struct { float acc; uint32_t st, ph; uint8_t was; } sq;
 
 static void step_fire(void)
@@ -126,10 +247,13 @@ static void step_fire(void)
             V.kft[i] = V.kfc[i] = midi_hz(48 + key + scale_semis(kd + (int32_t)i * 3));
         V.kft[4] = V.kfc[4] = midi_hz(36 + key + scale_semis(kd));   /* the root again, an octave down: the pad's floor */
         V.kgate = 1.0f;
+        for (i = 0; i < 4u; i++)
+            QV[1 + i].f0 = hz_q32(V.kft[i]);
         hit(2);
     }
     if (bar == 2u && s == 0u) {              /* one note moves a step */
         V.kft[3] = midi_hz(48 + key + scale_semis(kd + 10));
+        QV[4].f0 = hz_q32(V.kft[3]);
         hit(2);
     }
     if (bar == 3u && s == ns - 4u)           /* the chord lets go a beat early, so the next one starts clean */
@@ -141,6 +265,12 @@ static void step_fire(void)
             V.mf = midi_hz(60 + key + scale_semis(d + e->rel));
             if (V.me < 0.01f)
                 V.mfc = V.mf;                /* from silence: no slide */
+            QV[0].f0 = hz_q32(V.mf);
+            if (LEAD_PH[pval[3][2] & 3].bow == 0u && LEAD_PH[pval[3][2] & 3].model != QM_NONE) {
+                if (!QV[0].inited || QV[0].model != LEAD_PH[pval[3][2] & 3].model || QV[0].env < 0.01f)
+                    qpv_reset(&QV[0], LEAD_PH[pval[3][2] & 3].model);
+                qpv_strike(&QV[0]);          /* a struck tone: it rings, the others are bowed */
+            }
             V.mleft = (uint32_t)(secs * QSR);
             V.mage = 0.0f;
             hit(3);
@@ -159,7 +289,7 @@ static const float VSEND[4] = {0.30f, 0.10f, 0.75f, 0.55f};
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
-    uint32_t i, j, p;
+    uint32_t i, j, p, lt, pt;
     int32_t note = voice_note;
     float target = note >= 0 ? 0.25f * voice_vel : 0.0f;
     float inc = note >= 0 ? 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f : 0.0f;
@@ -167,6 +297,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     float lv[4], rr = (float)val[S_ROOM][0] / 99.0f, fb = 0.70f + 0.24f * rr, wet = 0.08f + 0.50f * rr;
     float steplen = QSR * 15.0f / (float)val[S_SETUP][2];
     midi_in();
+    lt = (uint32_t)pval[3][2] & 3u;
+    pt = (uint32_t)pval[2][2] & 3u;
     for (p = 0; p < 4u; p++) {
         float l = (float)pval[p][3] / 99.0f;
         lv[p] = VGAIN[p] * 1.4f * l * l;
@@ -198,6 +330,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             }
         }
 
+        if ((i & 31u) == 0u)
+            phys_chunk(lt, pt);
         nz = noise();
         V.nlp += (nz - V.nlp) * 0.5f;                            /* highs of the noise: the hats */
         V.nbl += (nz - V.nbl) * 0.30f;                           /* its low-mids: the rim and the ghost taps */
@@ -270,9 +404,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             cut = 0.11f + 0.05f * tri(V.klfo * 2.0f + 0.3f);     /* and the pad's brightness breathes */
             V.klpl += (kl * 0.21f - V.klpl) * cut;
             V.klpr += (kr * 0.21f - V.klpr) * cut;
-            kl = V.klpl * V.kvol;
-            kr = V.klpr * V.kvol;
+            kl = V.klpl * V.kvol * PADMIX[pt];
+            kr = V.klpr * V.kvol * PADMIX[pt];
         }
+        kl += qb_padl[i & 31u];
+        kr += qb_padr[i & 31u];
 
         if (V.mleft) {                                           /* melodist: breath in, hold, breath out */
             V.mleft--;
@@ -294,8 +430,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             m = fm_sinf(V.mph * TWO_PI) + 0.22f * fm_sinf(V.mph * 2.0f * TWO_PI);
             V.mbr += (nz - V.mbr) * 0.08f;                       /* a touch of air */
             V.mlp += ((m + V.mbr * 0.12f) * V.me - V.mlp) * 0.12f;
-            me = V.mlp * 0.8f;
+            me = V.mlp * 0.8f * (lt == 0u ? 1.0f : 0.0f);
         }
+        me += qb_lead[i & 31u];
 
         outl = dr * lv[0] + ba * lv[1] + kl * lv[2] + me * lv[3] * 0.8f;
         outr = dr * lv[0] + ba * lv[1] + kr * lv[2] + me * lv[3];
@@ -338,5 +475,6 @@ void app_panic(void)
     voice_level = 0.0f;
     sq_play = 0;
     V.kenv = V.renv = V.henv = V.genv = V.benv = V.kvol = V.me = 0.0f;
+    QV[0].gate = QV[1].gate = QV[2].gate = QV[3].gate = QV[4].gate = 0;
     V.bleft = V.mleft = 0;
 }

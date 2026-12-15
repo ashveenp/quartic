@@ -21,3 +21,7 @@ Every ported file keeps its copyright header and is listed here.
 | Quartic file | Ported from | Copyright holder(s) | Notes |
 | --- | --- | --- | --- |
 | (none yet) | | | |
+
+| File | From | Licence | Notes |
+| --- | --- | --- | --- |
+| `app/phys_dsp.c` | Felucca `firmware/src/phys_dsp.c` (commit f5b8b5d), by Leo Kuroshita and Hügelton Instruments, which ports DaisySP's physical models (Electrosmith, Emilie Gillet) to integer C | MIT (the file's own header, kept as it is) | Copied unchanged. Used by `app/voices.c` for the lead's and the pad's physical-model sounds. The preset settings in `voices.c` (KALIMBA, MARIMBA, BOWED METAL) are taken from Felucca's PHYS presets. |

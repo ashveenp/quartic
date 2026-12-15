@@ -54,3 +54,11 @@ BPM	beats per minute
 MIN	minutes
 K1 ONLY	k 1 only
 LEVEL ONLY	level only
+LEVEL, TONE	level and tone
+BREATH	breath
+BOWED	bowed
+STRING	string
+KALIMBA	kalimba
+SOFT	soft
+METAL	metal
+DRONE	drone
