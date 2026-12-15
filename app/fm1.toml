@@ -1,0 +1,22 @@
+# The template's build settings (tools/build.py)
+name = "QUARTIC"               # APP_NAME is in app.h; this names the build's files
+id_prefix = "FM-1_74"          # package identity (each firmware its own): dev FM-1_7400, releases FM-1_74XXYYZZ
+usb_manufacturer = "Ashveen"
+usb_product = "QUARTIC FM-1"
+o2 = []                        # separate units compiled at -O2 (an app's DSP)
+words = "words.tsv"
+ble = false                    # Bluetooth MIDI (--no-ble builds without it)
+ble_central = false            # and the FM-1 connects to Bluetooth MIDI devices too
+companion = true               # the companion services: the saved settings as a file for a page (app.h APP_FILE_OBJS)
+# the site (tools/make_site.py, tools/publish_site.sh)
+tagline = "a generative electronic quartet that listens to itself"
+repo = "https://github.com/ashveenp/quartic"
+licence = "GPL-3.0-only"
+credits = ""                   # a sentence for the installer's footer: what your firmware is built from
+# firmware.json, for firmware hubs (docs/FIRMWARE-JSON.md): the build writes it from these and the keys above
+author = "Ashveen"      # who made it
+description = "A generative, improvisational quartet for the FM-1: drums, bass, keys and a melodist who listen and respond to each other, in the spirit of ECM-style interplay with an ambient, IDM-flavoured electronic sound."
+tags = ["synth", "sequencer"]
+install = "https://charlesvestal.github.io/fm1-base/install/"   # the page that installs it
+site = "https://charlesvestal.github.io/fm1-base/"
+screenshot = "docs/img/screen-playing.png"   # for the hubs' cards: a square PNG, at least 240 x 240, in your repository

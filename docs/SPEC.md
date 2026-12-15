@@ -1,0 +1,62 @@
+# QUARTIC: specification (draft 0.1)
+
+Draft. Written in the scaffold session from Ashveen's one-paragraph brief. Everything under "Open questions" is undecided.
+
+## What it is
+
+A generative, improvisational electronic quartet in a box. Four players, each with its own sound and its own
+personality: drums, bass, keys, melodist. They are not a sequencer playing back fixed patterns. Each player listens
+to the others (what was just played, how dense it is, who is leading) and decides what to do next.
+
+The model for the interaction is the ECM label's small groups: space left on purpose, call and response, a player
+dropping out so another can speak, slow-building shared tension, nobody steamrolling. The sound is not jazz-acoustic:
+it is ambient and IDM, meaning soft pads and long reverbs, glitchy and detailed percussion, warm sub bass, odd
+meters and textures that shift.
+
+The idea in one sentence: you do not program a song, you set a room and listen to four players find a piece in it.
+
+## Platform and licence
+
+Same as Pirogue: M-VAVE FM-1, fm1-base, GPL-3.0-only, all sound synthesized, no samples in v1, render works on one core and two, save only on SAVE.
+
+## Design principles (draft)
+
+1. The players matter more than the patterns. State and listening come first, note data second.
+2. Space is a feature. Silence, sparseness and dropping out are normal and must be easy to get.
+3. Always musical. Random choices are constrained by scale, meter, register and what the others are doing, so nothing is ever "wrong".
+4. Repeatable when wanted. A seed (a number that fixes the random choices) lets a good performance be replayed or varied.
+5. Few controls with large effects, described in musical terms.
+
+## Players (draft, to be settled)
+
+- Drums: soft, detailed, glitchy percussion; texture over groove; ghost notes, brushed hats, subtle kick. Pirogue's DUST drum sounds are a candidate to port (GPL, same author).
+- Bass: warm, low, slow; roots and long notes, sometimes a pedal tone; leaves room.
+- Keys: harmony and colour; sustained voicings, slow chord changes, sparse stabs.
+- Melodist: lead line, phrases with breaths; answers the others; also the player the physical keys might control.
+
+## Interplay model (draft)
+
+Each player has: a mood (sparse to busy), a role at the moment (lead, support, comp, rest), and a short memory of what the others just did. Every bar or half-bar each player picks its next move from rules and weighted dice. Examples of rules: when the melodist rests, keys may step forward; if drums get busy, bass thins out; after a long dense stretch, everyone drops to near silence for a bar; two players may echo one phrase.
+
+## Open questions for milestone 0
+
+1. What does the human control? Options: (a) conductor: steer density, mood, tension and who leads; (b) rule-setter: choose scale, meter, tempo and personalities, then listen; (c) ensemble member: you play the melodist on the keys and the other three respond. These can be combined; which is primary?
+2. Sound and the AGE idea: does Quartic have one global tone control like Pirogue's AGE? Something else (for example "room" or "distance")?
+3. Time: fixed tempo and meter, or drifting and elastic? Odd meters? How loose is the ensemble timing (ECM-style rubato versus IDM grid)?
+4. Harmony: how much is generated (scales, modes, chord movement)? Which tonal language: modal, ambiguous, chromatic?
+5. Form: is there a shape over minutes (an arc of tension), or a continuous stream?
+6. Memory: what is saved (a seed, a set of player settings, a recorded performance)?
+7. How much of Pirogue's code (drum voices, mixing, effects) to port, given the GPL.
+8. Screens: what the 4 players' state looks like on the FM-1's display.
+
+## Milestones (draft)
+
+0. Spec: answer the open questions, plan milestone 1.
+1. Skeleton: renamed app, screens drawn, one voice playing from the keys, controls wired to something visible.
+2. Four voices: drums, bass, keys and melodist each make sound, with fixed test patterns.
+3. Listening: the players' state and the interplay rules; the first piece that evolves on its own.
+4. Character: personalities, form, ambient and IDM texture, effects.
+5. Controls and saving: the human's role, seed, SAVE.
+6. Polish: manual, screen reader words, site.
+
+Each milestone ends with the emulator published and Ashveen listening.

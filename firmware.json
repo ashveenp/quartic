@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "quartic",
+  "name": "Ashveen",
+  "author": "Ashveen",
+  "license": "GPL-3.0-only",
+  "tagline": "a generative electronic quartet that listens to itself",
+  "description": "A generative, improvisational quartet for the FM-1: drums, bass, keys and a melodist who listen and respond to each other, in the spirit of ECM-style interplay with an ambient, IDM-flavoured electronic sound.",
+  "tags": ["synth", "sequencer"],
+  "install": "https://charlesvestal.github.io/fm1-base/install/",
+  "site": "https://charlesvestal.github.io/fm1-base/",
+  "source": "https://github.com/ashveenp/quartic",
+  "hardware": {
+    "models": ["FM-1"],
+    "flash": ["856014", "B36014"],
+    "features": ["usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader", "companion"]
+  }
+}
