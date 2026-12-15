@@ -81,8 +81,8 @@ static void hit(uint32_t p) { sq_hit[p]++; }
 /* ------------------------------------------------------------------- FM6 --- */
 /* Felucca's factory patches, by TONE (PLAYER K3 for KEYS and MELODIST): F1..F8 */
 /* the melodist's TONE: Felucca's TINE EP (Ashveen's pick of the eight) and four gentler variants of it */
-#define MEL_NVAR 6
-static const char *const MEL_NAME[MEL_NVAR] = {"TINE EP", "SOFT TINE", "MELLOW TINE", "LONG TINE", "DEEP TINE", "SOFT HIGH"};
+#define MEL_NVAR 5
+static const char *const MEL_NAME[MEL_NVAR] = {"TINE EP", "SOFT TINE", "MELLOW TINE", "LONG TINE", "DEEP TINE"};
 /* 128-byte packed record -> 155-byte voice (Felucca's eng_fm6.c fm6_unpack, fm6_max and fm6_sanitize, GPL-3.0-only) */
 static uint32_t fm6_max(uint32_t i)
 {
@@ -154,14 +154,14 @@ static const int32_t NO_DT[6] = {0, 0, 0, 0, 0, 0};
 static void mel_variant(uint8_t *p, uint32_t var)
 {
     uint32_t k, s;
-    int32_t drop = var == 1u || var == 5u ? 8 : var >= 2u ? 16 : 0;
+    int32_t drop = var == 1u ? 8 : var >= 2u ? 16 : 0;
     for (k = 0; k < 6u; k += 2u) {
         uint8_t *o = p + k * FP_OP;
         o[FP_OL] = (uint8_t)(o[FP_OL] > drop ? o[FP_OL] - drop : 0);
     }
     if (var == 2u)
         p[FP_FB] = 0;
-    if (var == 1u || var == 5u)
+    if (var == 1u)
         p[FP_FB] = (uint8_t)(p[FP_FB] > 2u ? 2u : p[FP_FB]);
     if (var == 3u)
         for (k = 1; k < 6u; k += 2u)
@@ -169,8 +169,6 @@ static void mel_variant(uint8_t *p, uint32_t var)
                 uint8_t *r = p + k * FP_OP + FP_R1 + s;
                 *r = (uint8_t)(*r / 2u);
             }
-    if (var == 5u)
-        p[FP_TRNSP] = (uint8_t)(p[FP_TRNSP] + 12u);   /* SOFT TINE, an octave higher */
     if (var == 4u)
         p[FP_TRNSP] = (uint8_t)(p[FP_TRNSP] > 12u ? p[FP_TRNSP] - 12u : 0u);
 }
