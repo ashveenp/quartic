@@ -69,6 +69,8 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
 
 6. **Memory (decided 2026-12-15).** SAVE stores a "room" in one of a handful of slots (probably 8; confirm in milestone 1 once the memory the base gives us is known): key, mode, tempo and meter, the four ROOM knobs (ROOM, DISTANCE, MATTER, ORBIT) and the settings of the other four-knob screens, each player's personality settings, the cycle LENGTH, and a seed. Saving happens only on SAVE, never on knob turns. Loading a room and pressing PLAY starts the quartet from OPEN with the same character; with the conductor's hands off, the same seed gives the same performance, and with gestures the performance diverges from the first gesture. The seed is visible and editable on screen. The default seed 0000-0000 means "roll a new random seed when PLAY is pressed" (the rolled seed is then shown, so a performance worth keeping can be saved with its seed). Performances are not stored in v1. A later option: save the seed together with the list of conductor gestures and when they happened (a few dozen numbers), which replays an exact performance.
 
+7. **Porting (decided 2026-12-15).** Nothing is ported from Pirogue now: Pirogue is also at the scaffold stage (its `app.c` is still the template; drum voices, effects and mixing exist only as plans in its SPEC). Quartic's voices come from Felucca (github.com/hugelton/Felucca, GPL-3.0-only), as Pirogue's do, but tuned differently: Pirogue is soft, dull, heavy and worn; Quartic's drums are crisp, small and detailed (audible ghost notes, glitch), and bass, keys and melodist are warm and clean. Reverb is the piece to plan around, because the ROOM screen rests on it and it is the most expensive effect: a feedback delay network (short echoes feeding each other) at a reduced rate, with DISTANCE, MATTER and ORBIT on top. Quartic and Pirogue should share one reverb. Quartic will probably reach sound first, so Pirogue will likely borrow from Quartic; check with Ashveen before copying code between the two. Every ported file keeps its original header and gets a line in `LICENSING.md`. Each voice must be cheap enough for the render to work on one core and on two. Placement: drums in milestone 2 (with a simple early reverb so the quartet is heard in a room from the start), the full ROOM reverb in milestone 4.
+
 ## Open questions for milestone 0
 
 1. ~~What does the human control?~~ Decided, see above.
@@ -77,7 +79,7 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
 4. ~~Harmony~~ Decided, see above.
 5. ~~Form~~ Decided, see above.
 6. ~~Memory~~ Decided, see above.
-7. How much of Pirogue's code (drum voices, mixing, effects) to port, given the GPL.
+7. ~~Porting~~ Decided, see above.
 8. Screens: what the 4 players' state looks like on the FM-1's display.
 
 ## Milestones (draft)
