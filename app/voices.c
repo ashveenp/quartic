@@ -80,11 +80,10 @@ static void hit(uint32_t p) { sq_hit[p]++; }
 
 /* ------------------------------------------------------------------- FM6 --- */
 /* Felucca's factory patches, by TONE (PLAYER K3 for KEYS and MELODIST): F1..F8 */
-/* the melodist's TONE: Felucca's TINE EP (Ashveen's pick of the eight) and four gentler variants of it */
-#define MEL_NVAR 6
-#define MEL_CHIP 5                    /* TONE 5: the chip voice below */
-#define MEL_KS 3                      /* TONE 0..2 are the plucked-string voices below; 3 and 4 are FM6 patches */
-static const char *const MEL_NAME[MEL_NVAR] = {"KOTO", "KOTO LONG", "KOTO LOFI", "PLUCK", "SOFT TINE", "CHIP OST"};
+/* TONE (PLAYER K3) for KEYS and MELODIST: one shared pool of presets; the table is further down */
+#define NPRE 16
+static const char *const PRE_NAME[NPRE] = {"KOTO", "PAD", "SOFT TINE", "PLUCK", "CHIP OST", "GLASS", "BOWED", "CHOIR", "BRASS",
+                                           "ORGAN", "CELLO", "LOFI KEY", "TAPE PNO", "WURLI", "MUSIC BOX", "KALIMBA"};
 /* 128-byte packed record -> 155-byte voice (Felucca's eng_fm6.c fm6_unpack, fm6_max and fm6_sanitize, GPL-3.0-only) */
 static uint32_t fm6_max(uint32_t i)
 {
@@ -151,28 +150,18 @@ typedef struct {
 static fm6_part_t F_KEYS, F_MEL;
 static const int32_t NO_DT[6] = {0, 0, 0, 0, 0, 0};
 
-/* TINE EP variants: the modulators (operators 6, 4, 2 in algorithm 5) set the bite, so a lower output level there is a
-   rounder, less glassy tone; slower carrier decay rings longer; a transpose 12 below the neutral 24 plays an octave lower */
+/* SOFT TINE: Felucca's TINE EP with its modulators (operators 6, 4, 2 in algorithm 5) turned down a little and the feedback
+   capped: rounder and less glassy */
 static void mel_variant(uint8_t *p, uint32_t var)
 {
-    uint32_t k, s;
-    int32_t drop = var == 1u ? 8 : var >= 2u ? 16 : 0;
+    uint32_t k;
+    if (var != 1u)
+        return;
     for (k = 0; k < 6u; k += 2u) {
         uint8_t *o = p + k * FP_OP;
-        o[FP_OL] = (uint8_t)(o[FP_OL] > drop ? o[FP_OL] - drop : 0);
+        o[FP_OL] = (uint8_t)(o[FP_OL] > 8u ? o[FP_OL] - 8u : 0u);
     }
-    if (var == 2u)
-        p[FP_FB] = 0;
-    if (var == 1u)
-        p[FP_FB] = (uint8_t)(p[FP_FB] > 2u ? 2u : p[FP_FB]);
-    if (var == 3u)
-        for (k = 1; k < 6u; k += 2u)
-            for (s = 1; s < 3u; s++) {
-                uint8_t *r = p + k * FP_OP + FP_R1 + s;
-                *r = (uint8_t)(*r / 2u);
-            }
-    if (var == 4u)
-        p[FP_TRNSP] = (uint8_t)(p[FP_TRNSP] > 12u ? p[FP_TRNSP] - 12u : 0u);
+    p[FP_FB] = (uint8_t)(p[FP_FB] > 2u ? 2u : p[FP_FB]);
 }
 static void fm6_part_set(fm6_part_t *P, uint32_t tone, uint32_t var)   /* load a factory patch (voices stop) */
 {
@@ -231,6 +220,36 @@ static int fm6_part_block(fm6_part_t *P, uint32_t v, int32_t *out)
         n->live = 0;
     return 1;
 }
+/* the presets: kind of sound, and what it needs (the pool of voices that plays the non-FM6 ones is further down) */
+enum { PK_FM6, PK_KOTO, PK_SV };
+enum { SV_CHIP, SV_GLASS, SV_BOWED, SV_CHOIR, SV_BRASS, SV_ORGAN, SV_CELLO, SV_LOFI, SV_TAPE, SV_WURLI, SV_MBOX, SV_KALI };
+/* kind; a, b: FM6 patch and variant, or the Sillon-style voice; attack, decay (its 1/e time) and release times in seconds;
+ * the filter's cutoff when open (Hz) and its damping; gain for the lead and kgain for the keys, both matched by measurement
+ * so every preset is as loud as the others (the keys against PAD) */
+typedef struct { uint8_t kind, a, b; float atk, dec, rel, cut, q, gain, kgain; } preset_t;
+static const preset_t PRE[NPRE] = {
+    {PK_KOTO, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.25f, 1.93f},
+    {PK_FM6, 4, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.14f, 1.00f},               /* Felucca's PAD */
+    {PK_FM6, 0, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.48f, 0.66f},               /* Felucca's TINE EP, softened */
+    {PK_FM6, 7, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.62f, 2.00f},               /* Felucca's PLUCK */
+    {PK_SV, SV_CHIP,  0, 0.005f, 0.78f, 0.06f, 1500.0f, 0.82f, 1.26f, 1.78f},
+    {PK_SV, SV_GLASS, 0, 0.14f,  2.40f, 0.35f, 3000.0f, 0.82f, 0.92f, 1.01f},
+    {PK_SV, SV_BOWED, 0, 0.14f,  2.80f, 0.40f, 1300.0f, 0.65f, 1.15f, 1.19f},
+    {PK_SV, SV_CHOIR, 0, 0.12f,  2.80f, 0.40f, 1800.0f, 0.82f, 0.76f, 0.84f},
+    {PK_SV, SV_BRASS, 0, 0.085f, 2.40f, 0.30f, 1400.0f, 0.82f, 1.04f, 1.20f},
+    {PK_SV, SV_ORGAN, 0, 0.14f,  3.00f, 0.25f, 2000.0f, 0.82f, 0.79f, 0.81f},
+    {PK_SV, SV_CELLO, 0, 0.14f,  2.60f, 0.40f, 1200.0f, 0.82f, 1.12f, 1.23f},
+    {PK_SV, SV_LOFI,  0, 0.005f, 1.00f, 0.12f, 1800.0f, 0.82f, 0.72f, 1.08f},
+    {PK_SV, SV_TAPE,  0, 0.005f, 1.10f, 0.15f, 1800.0f, 0.82f, 0.72f, 1.07f},
+    {PK_SV, SV_WURLI, 0, 0.005f, 1.00f, 0.12f, 2200.0f, 0.82f, 0.94f, 1.36f},
+    {PK_SV, SV_MBOX,  0, 0.005f, 0.80f, 0.10f, 2600.0f, 0.82f, 0.86f, 1.27f},
+    {PK_SV, SV_KALI,  0, 0.005f, 0.55f, 0.10f, 2200.0f, 0.82f, 1.07f, 1.74f},
+};
+static const preset_t *part_preset(uint32_t part)
+{
+    int32_t k = pval[2u + part][2];
+    return &PRE[k < 0 ? 0 : k >= NPRE ? NPRE - 1 : k];
+}
 static float fm6_bl[32], fm6_br[32], fm6_ml[32], fm6_mr[32];   /* this block's keys and melodist, left and right */
 static const float FM6_KEYS_G = 1.0f / 16777216.0f * 0.5f, FM6_MEL_G = 1.0f / 16777216.0f * 0.5f;   /* Q24 -> 1.0 */
 static void fm6_chunk(void)
@@ -238,104 +257,227 @@ static void fm6_chunk(void)
     static const float PL[4] = {0.9f, 0.7f, 0.5f, 0.3f}, PR[4] = {0.3f, 0.5f, 0.7f, 0.9f};
     int32_t out[32];
     uint32_t i, j;
+    float gk, gm;
     for (i = 0; i < 32u; i++)
         fm6_bl[i] = fm6_br[i] = fm6_ml[i] = fm6_mr[i] = 0.0f;
-    fm6_part_set(&F_KEYS, 4u, 0u);                           /* keys: PAD, locked */
-    {
-        uint32_t mt = (uint32_t)pval[3][2];
-        if (mt == 3u)
-            fm6_part_set(&F_MEL, 7u, 0u);                   /* Felucca's PLUCK, as authored */
-        else
-            fm6_part_set(&F_MEL, 0u, 1u);                   /* SOFT TINE (also the unused default for the string voices) */
+    {                                                        /* the parts load their FM6 patch when the preset is one (else a dummy) */
+        const preset_t *pk = part_preset(0u), *pm = part_preset(1u);
+        gk = FM6_KEYS_G * pk->kgain; gm = FM6_MEL_G * pm->gain;
+        fm6_part_set(&F_KEYS, pk->kind == PK_FM6 ? pk->a : 4u, pk->kind == PK_FM6 ? pk->b : 0u);
+        fm6_part_set(&F_MEL, pm->kind == PK_FM6 ? pm->a : 4u, pm->kind == PK_FM6 ? pm->b : 0u);
     }
     fm6_part_begin(&F_KEYS);
     fm6_part_begin(&F_MEL);
     for (j = 0; j < FM6_NV; j++) {
         if (fm6_part_block(&F_KEYS, j, out))
             for (i = 0; i < 32u; i++) {
-                float x = (float)out[i] * FM6_KEYS_G;
+                float x = (float)out[i] * gk;
                 fm6_bl[i] += x * PL[j];
                 fm6_br[i] += x * PR[j];
             }
-        if (j < 2u && fm6_part_block(&F_MEL, j, out))
+        if (fm6_part_block(&F_MEL, j, out))
             for (i = 0; i < 32u; i++) {
-                float x = (float)out[i] * FM6_MEL_G;
-                fm6_ml[i] += x * (j ? 0.6f : 0.9f);
-                fm6_mr[i] += x * (j ? 0.9f : 0.6f);
+                float x = (float)out[i] * gm;
+                fm6_ml[i] += x * ((j & 1u) ? 0.6f : 0.9f);
+                fm6_mr[i] += x * ((j & 1u) ? 0.9f : 0.6f);
             }
     }
 }
 
 
-/* the koto-like voice: a plucked string (Karplus-Strong). A burst of softened noise is fed round a short delay line whose
- * length sets the pitch; each trip round loses a little of the top, which is how a plucked string rings and darkens.
- * A first-order allpass tunes it between whole samples. Two strings take turns, so a note rings on under the next. */
-typedef struct { float buf[512]; int n, pos; float x1, x2, ax1, ay1, c, g, env, att; uint8_t live, rel; } ks_t;
-#define KS_NV 3
-static ks_t KS[KS_NV];
-static uint32_t ks_next, ks_last;
+/* ----------------------------------------------------------------- presets --- */
+/* One pool of presets, shared by KEYS and MELODIST (PLAYER K3 picks one for the selected player): Felucca's FM6 patches, a
+ * koto-like plucked string, and voices after Sillon's (github.com/gtredlink/sillon, GPL-3.0-only): its recipes
+ * (oscillators, the filter that opens on each note, the envelope), written anew here with settings for held chords and
+ * for phrases. The voices are a pool of eight: four for each player, taken in turn, so a note rings on under the next. */
+typedef struct {
+    float ph1, ph2, ph3, inc, env, fenv, atk, atk_r, lp, bp, fc, edec, rdec, fdec, cut, q, gain;
+    float x1, x2, ax1, ay1, c, g;           /* the plucked string */
+    int32_t n, pos;
+    uint8_t live, rel, kind, sv;
+} uv_t;
+#define UV_N 8                               /* 0..3 KEYS, 4..7 MELODIST */
+static uv_t UV[UV_N];
+static float ksbuf[UV_N][512] PLAT_POOL;     /* the plucked strings' delay lines (they live in the pool) */
 static uint32_t ks_rng = 12345u;
-static float ks_hold, ks_lp, ks_rd, ks_rd2;
-static uint32_t ks_hc;
+static float sv_wob, wob_ph;                 /* a slow shared pitch wobble, like worn tape */
 static float ks_noise(void)
 {
     ks_rng = ks_rng * 1664525u + 1013904223u;
     return (float)(int32_t)ks_rng * (1.0f / 2147483648.0f);
 }
-static void ks_on(uint32_t v, float hz, uint32_t tone)
+static inline float sn(float ph) { return fm_sinf(ph * TWO_PI); }
+static void uv_on(uint32_t v, const preset_t *p, float hz)
 {
-    ks_t *k;
-    KS[ks_last].rel = 1;                                     /* the string before this one is let go, gently */
-    ks_last = ks_next;
-    ks_next = (ks_next + 1u) % KS_NV;
-    k = &KS[ks_last];
-    (void)v;
-    float d_len = QSR / hz, d, s = 0.0f, mean = 0.0f, pk = 0.0f, a = tone == 1u ? 0.045f : 0.06f;   /* softer noise = rounder pluck */
-    int n = (int)(d_len - 1.5f), i;
-    n = n < 8 ? 8 : n > 510 ? 510 : n;
-    d = d_len - 1.0f - (float)n;
-    k->n = n; k->pos = 0; k->x1 = k->x2 = k->ax1 = k->ay1 = 0.0f;
-    k->c = (1.0f - d) / (1.0f + d);
-    k->g = tone == 1u ? 0.9991f : 0.9974f;                   /* how much each trip keeps: LONG rings longer */
-    for (i = 0; i < n; i++) {
-        s += (ks_noise() - s) * a;
-        k->buf[i] = s;
-        mean += s;
+    uv_t *u = &UV[v];
+    u->kind = p->kind; u->sv = p->a; u->live = 1; u->rel = 0;
+    u->env = u->fenv = 1.0f; u->atk = 0.0f; u->lp = u->bp = 0.0f; u->fc = 0.5f;
+    u->ph1 = u->ph2 = u->ph3 = 0.0f;
+    u->inc = hz * (1.0f / QSR);
+    u->gain = v >= 4u ? p->gain : p->kgain;
+    if (p->kind == PK_KOTO) {                /* a burst of softened noise round a delay line whose length sets the pitch */
+        float d_len = QSR / hz, d, s = 0.0f, mean = 0.0f, pk = 0.0f;
+        int32_t n = (int32_t)(d_len - 1.5f), i;
+        n = n < 8 ? 8 : n > 510 ? 510 : n;
+        d = d_len - 1.0f - (float)n;
+        u->n = n; u->pos = 0; u->x1 = u->x2 = u->ax1 = u->ay1 = 0.0f;
+        u->c = (1.0f - d) / (1.0f + d);      /* an allpass tunes it between whole samples */
+        u->g = 0.9974f;                      /* how much each trip round keeps */
+        for (i = 0; i < n; i++) {
+            s += (ks_noise() - s) * 0.06f;   /* softer noise: a rounder pluck */
+            ksbuf[v][i] = s;
+            mean += s;
+        }
+        mean /= (float)n;
+        for (i = 0; i < n; i++) {
+            ksbuf[v][i] -= mean;
+            pk = fm_fabsf(ksbuf[v][i]) > pk ? fm_fabsf(ksbuf[v][i]) : pk;
+        }
+        for (i = 0; i < n; i++)
+            ksbuf[v][i] *= 0.9f / pk;        /* every pluck starts equally strong, whatever the pitch */
+        u->atk_r = 1.0f / 300.0f;            /* a fade-in over about 7 ms: no hard edge */
+        return;
     }
-    mean /= (float)n;
-    for (i = 0; i < n; i++) {
-        k->buf[i] -= mean;
-        pk = fm_fabsf(k->buf[i]) > pk ? fm_fabsf(k->buf[i]) : pk;
-    }
-    for (i = 0; i < n; i++)
-        k->buf[i] *= 0.9f / pk;                              /* every pluck starts equally strong, whatever the pitch */
-    k->env = 1.0f; k->live = 1; k->rel = 0; k->att = 0.0f;
+    u->cut = p->cut; u->q = p->q;
+    u->atk_r = 1.0f / (p->atk * QSR);
+    u->edec = fm_exp2f(-1.4427f / (p->dec * QSR));
+    u->rdec = fm_exp2f(-1.4427f / (p->rel * QSR));
+    u->fdec = fm_exp2f(-1.4427f / ((0.04f + 0.5f * p->dec) * QSR));
 }
-static float ks_tick(uint32_t v, uint32_t tone)
+static float uv_tick(uint32_t v, uint32_t i)
 {
-    ks_t *k = &KS[v];
-    float x, lp, y;
-    if (!k->live)
+    uv_t *u = &UV[v];
+    float sig, hp, a, s1, s2, vib;
+    if (!u->live)
         return 0.0f;
-    x = k->buf[k->pos];
-    lp = 0.25f * x + 0.5f * k->x1 + 0.25f * k->x2;           /* the smoothing that darkens each trip: strong, so the sound is round */
-    k->x2 = k->x1;
-    k->x1 = x;
-    y = k->c * (lp - k->ay1) + k->ax1;
-    k->ax1 = lp; k->ay1 = y;
-    k->buf[k->pos] = y * (k->rel ? k->g * 0.993f : k->g);   /* let go: it fades over about half a second, not at once */
-    if (++k->pos >= k->n)
-        k->pos = 0;
-    k->env += (fm_fabsf(x) - k->env) * 0.0005f;
-    if (k->env < 0.00002f)
-        k->live = 0;
-    (void)tone;
-    k->att += k->att < 1.0f ? 1.0f / 300.0f : 0.0f;          /* the pluck fades in over about 7 ms: no hard edge */
-    return x * k->att;
+    if (u->kind == PK_KOTO) {                /* the plucked string: the loop darkens and tunes itself */
+        float x = ksbuf[v][u->pos], lp = 0.25f * x + 0.5f * u->x1 + 0.25f * u->x2, y;
+        u->x2 = u->x1; u->x1 = x;
+        y = u->c * (lp - u->ay1) + u->ax1;
+        u->ax1 = lp; u->ay1 = y;
+        ksbuf[v][u->pos] = y * (u->rel ? u->g * 0.993f : u->g);   /* let go: it fades over about half a second */
+        if (++u->pos >= u->n)
+            u->pos = 0;
+        u->env += (fm_fabsf(x) - u->env) * 0.0005f;
+        if (u->env < 0.00002f)
+            u->live = 0;
+        u->atk += u->atk < 1.0f ? u->atk_r : 0.0f;
+        u->lp += (x * (u->atk > 1.0f ? 1.0f : u->atk) - u->lp) * 0.3f;   /* a last softening of the top */
+        return u->lp * u->gain;
+    }
+    vib = 1.0f;
+    switch (u->sv) {
+    case SV_CHIP:                            /* a 25 % pulse and a triangle an octave down */
+        u->ph1 += u->inc; u->ph2 += u->inc * 0.5f;
+        sig = 0.65f * (u->ph1 - (float)(int32_t)u->ph1 < 0.25f ? 1.08f : -0.36f) + 0.35f * (4.0f * fm_fabsf(u->ph2 - (float)(int32_t)u->ph2 - 0.5f) - 1.0f);
+        break;
+    case SV_GLASS:                           /* two sines a fifth apart */
+        u->ph1 += u->inc; u->ph2 += u->inc * 1.4983f;
+        sig = 0.62f * sn(u->ph1) + 0.38f * sn(u->ph2);
+        break;
+    case SV_BOWED:                           /* two saws a hair apart, a slow wobble */
+        vib = 1.0f + 0.0035f * sv_wob;
+        u->ph1 += u->inc * vib; u->ph2 += u->inc * 0.9985f * vib;
+        a = u->ph1 - (float)(int32_t)u->ph1; s1 = u->ph2 - (float)(int32_t)u->ph2;
+        sig = 0.45f * ((2.0f * a - 1.0f) + (2.0f * s1 - 1.0f));
+        break;
+    case SV_CHOIR:                           /* sines with a gentle 4.8 Hz vibrato */
+        u->ph3 += 4.8f * (1.0f / QSR);
+        vib = 1.0f + 0.0045f * sn(u->ph3) * (u->atk > 1.0f ? 1.0f : u->atk);
+        u->ph1 += u->inc * vib; u->ph2 += u->inc * 2.002f * vib;
+        sig = fm_tanhf((sn(u->ph1) + 0.48f * sn(u->ph2) + 0.28f * 0.8f * sn(u->ph1 * 3.0f)) * 0.92f);
+        break;
+    case SV_BRASS:                           /* detuned saws, brighter as it swells */
+        u->ph1 += u->inc; u->ph2 += u->inc * 1.0035f;
+        a = u->ph1 - (float)(int32_t)u->ph1; s1 = u->ph2 - (float)(int32_t)u->ph2;
+        sig = fm_tanhf((0.52f * (2.0f * a - 1.0f) + 0.48f * (2.0f * s1 - 1.0f)) * (0.95f + 0.45f * u->fenv));
+        break;
+    case SV_ORGAN:                           /* three drawbars: the note, its octave and its twelfth */
+        u->ph1 += u->inc; u->ph2 += u->inc * 2.0f;
+        sig = fm_tanhf((sn(u->ph1) + 0.52f * sn(u->ph2) + 0.28f * sn(u->ph1 * 3.0f)) * 0.95f);
+        break;
+    case SV_CELLO:                           /* saw and a triangle an octave down, a 5.2 Hz vibrato */
+        u->ph3 += 5.2f * (1.0f / QSR);
+        vib = 1.0f + 0.007f * sn(u->ph3) * (u->atk > 1.0f ? 1.0f : u->atk);
+        u->ph1 += u->inc * vib; u->ph2 += u->inc * 0.5f * vib;
+        a = u->ph1 - (float)(int32_t)u->ph1; s1 = u->ph2 - (float)(int32_t)u->ph2;
+        sig = fm_tanhf((0.62f * (2.0f * a - 1.0f) + 0.42f * (4.0f * fm_fabsf(s1 - 0.5f) - 1.0f)) * 1.12f);
+        break;
+    case SV_LOFI:                            /* a sine with a quick tine that fades, on wobbling tape */
+        vib = 1.0f + 0.0045f * sv_wob;
+        u->ph1 += u->inc * vib; u->ph2 += u->inc * 4.0f * vib;
+        sig = fm_tanhf((sn(u->ph1) + sn(u->ph2) * u->fenv * u->fenv * 0.28f) * 1.35f);
+        break;
+    case SV_TAPE:                            /* a piano on worn tape */
+        vib = 1.0f + 0.0045f * sv_wob;
+        u->ph1 += u->inc * vib; u->ph2 += u->inc * 2.002f * vib;
+        a = u->ph1 - (float)(int32_t)u->ph1;
+        sig = fm_tanhf((sn(u->ph1) + sn(u->ph2) * 0.42f * u->fenv + (4.0f * fm_fabsf(a - 0.5f) - 1.0f) * 0.22f * u->fenv) * 1.25f);
+        break;
+    case SV_WURLI:                           /* a reed electric piano with a 5.4 Hz tremolo */
+        u->ph1 += u->inc; u->ph2 += u->inc * 2.0f; u->ph3 += 5.4f * (1.0f / QSR);
+        sig = fm_tanhf((sn(u->ph1) + 0.34f * sn(u->ph2) * u->fenv + 0.16f * sn(u->ph1 * 3.0f) * u->fenv * u->fenv) * 1.28f)
+              * (0.78f + 0.22f * sn(u->ph3));
+        break;
+    case SV_MBOX:                            /* a music box: a sine bent by a fading overtone */
+        u->ph1 += u->inc; u->ph2 += u->inc * 5.0f;
+        sig = sn(u->ph1 + sn(u->ph2) * (0.18f * u->fenv * u->fenv)) * 0.92f;
+        break;
+    default:                                 /* SV_KALI: a thumb piano, a pure note and a fast-fading metallic tine */
+        u->ph1 += u->inc; u->ph2 += u->inc * 2.92f;
+        sig = fm_tanhf((sn(u->ph1) * 0.85f + sn(u->ph2) * u->fenv * u->fenv * 0.34f) * 1.18f);
+        break;
+    }
+    if (u->ph1 > 64.0f) u->ph1 -= 64.0f;
+    if (u->ph2 > 64.0f) u->ph2 -= 64.0f;
+    if (u->ph3 > 64.0f) u->ph3 -= 64.0f;
+    if ((i & 31u) == 0u) {                   /* the filter opens on each note and closes again */
+        float fc = u->cut * (0.35f + 2.2f * u->fenv);
+        fc = fc < 80.0f ? 80.0f : fc > 9000.0f ? 9000.0f : fc;
+        u->fc = 2.0f * fm_sinf(3.14159265f * fc * (1.0f / QSR));
+        u->fc = u->fc > 0.82f ? 0.82f : u->fc;
+    }
+    hp = sig - u->lp - u->q * u->bp;
+    u->bp += u->fc * hp;
+    u->lp += u->fc * u->bp;
+    u->bp = u->bp > 1.8f ? 1.8f : u->bp < -1.8f ? -1.8f : u->bp;
+    u->lp = u->lp > 1.8f ? 1.8f : u->lp < -1.8f ? -1.8f : u->lp;
+    if (u->atk < 1.0f)
+        u->atk += u->atk_r;
+    u->env *= u->rel ? u->rdec : u->edec;
+    u->fenv *= u->fdec;
+    if (u->env < 0.0005f)
+        u->live = 0;
+    return u->lp * (u->atk > 1.0f ? 1.0f : u->atk) * u->env * u->gain;
+}
+/* a player's four voices summed to left and right (the keys fan out across the field, the lead alternates a little) */
+static void uv_mix(uint32_t part, uint32_t i, float *l, float *r)
+{
+    static const float PLK[4] = {0.9f, 0.7f, 0.5f, 0.3f}, PRK[4] = {0.3f, 0.5f, 0.7f, 0.9f};
+    float sl = 0.0f, sr = 0.0f;
+    uint32_t j;
+    for (j = 0; j < 4u; j++) {
+        float x = uv_tick(part * 4u + j, i);
+        sl += x * (part ? ((j & 1u) ? 0.6f : 0.9f) : PLK[j]);
+        sr += x * (part ? ((j & 1u) ? 0.9f : 0.6f) : PRK[j]);
+    }
+    *l = sl; *r = sr;
+}
+/* a note for a player: to its FM6 part, or into one of its pool voices (the preset is read when the note starts) */
+static void part_on(uint32_t part, uint32_t slot, int32_t note, int32_t vel)
+{
+    const preset_t *p = part_preset(part);
+    if (p->kind == PK_FM6)
+        fm6_part_on(part ? &F_MEL : &F_KEYS, slot, note, vel);
+    else
+        uv_on(part * 4u + slot, p, midi_hz(note));
+}
+static void part_off(uint32_t part, uint32_t slot)
+{
+    fm6_part_off(part ? &F_MEL : &F_KEYS, slot);
+    UV[part * 4u + slot].rel = 1;
 }
 
-static const float CHIP_G = 1.7f;                        /* the chip voice's level, matched to the other lead sounds */
-static const float KS_G = 2.3f;                         /* the string voice's level, matched to the other lead sounds */
 /* a delay on the lead, to blend it into the room: the left echo is a dotted eighth note later, the right an eighth later
  * (ping-pong feel), each repeat a little darker. The echoes are kept at an eighth of the sample rate (about 5.5 kHz), which is
  * all the brightness they need and keeps the memory to 10 kB. */
@@ -383,59 +525,6 @@ static void dl_step(float in, float t1, float t2)
     dl_w = (dl_w + 1u) % DL_N;
     dl_acc = 0.0f;
 }
-/* CHIP OST: a chiptune lead after the voice of that name in Sillon (github.com/gtredlink/sillon, GPL-3.0-only): a 25 % pulse
- * wave with a triangle an octave below, through a resonant low-pass that opens on each note and closes again, a 5 ms attack
- * and a natural decay. Written anew here from its recipe; the settings are Sillon's mid-way ones (tone 60, decay 50). Two
- * voices take turns, so a note rings on under the next. */
-typedef struct { float ph, ph2, inc, env, fenv, atk, lp, bp, fc; uint8_t live, rel; } chip_t;
-static chip_t CH[2];
-static uint32_t chip_last;
-static void chip_on(float hz)
-{
-    chip_t *c;
-    CH[chip_last & 1u].rel = 1;
-    chip_last++;
-    c = &CH[chip_last & 1u];
-    c->inc = hz * (1.0f / QSR);
-    c->ph = c->ph2 = 0.0f;
-    c->env = c->fenv = 1.0f; c->atk = 0.0f;
-    c->lp = c->bp = 0.0f; c->fc = 0.5f;
-    c->live = 1; c->rel = 0;
-}
-static float chip_tick(chip_t *c, uint32_t i)
-{
-    float sq, sub, sig, hp;
-    if (!c->live)
-        return 0.0f;
-    c->ph += c->inc;
-    if (c->ph >= 1.0f)
-        c->ph -= 1.0f;
-    c->ph2 += c->inc * 0.5f;
-    if (c->ph2 >= 1.0f)
-        c->ph2 -= 1.0f;
-    sq = c->ph < 0.25f ? 1.08f : -0.36f;                     /* a pulse that is zero on average */
-    sub = 4.0f * fm_fabsf(c->ph2 - 0.5f) - 1.0f;
-    sig = 0.65f * sq + 0.35f * sub;
-    if ((i & 31u) == 0u) {                                   /* the filter: 2.4 kHz open at tone 60, swept by the filter envelope */
-        float fc = 2400.0f * (0.35f + 2.2f * c->fenv);
-        fc = fc < 80.0f ? 80.0f : fc > 9000.0f ? 9000.0f : fc;
-        c->fc = 2.0f * fm_sinf(3.14159265f * fc * (1.0f / QSR));
-        c->fc = c->fc > 0.82f ? 0.82f : c->fc;
-    }
-    hp = sig - c->lp - 0.82f * c->bp;
-    c->bp += c->fc * hp;
-    c->lp += c->fc * c->bp;
-    c->bp = c->bp > 1.8f ? 1.8f : c->bp < -1.8f ? -1.8f : c->bp;
-    c->lp = c->lp > 1.8f ? 1.8f : c->lp < -1.8f ? -1.8f : c->lp;
-    if (c->atk < 1.0f)
-        c->atk += 1.0f / (0.005f * QSR);
-    c->env *= c->rel ? 0.99965f : 0.99997f;                   /* decay: about 0.8 s; once let go, about 60 ms faster */
-    c->fenv *= 0.99995f;
-    if (c->env < 0.0005f)
-        c->live = 0;
-    return c->lp * (c->atk > 1.0f ? 1.0f : c->atk) * c->env;
-}
-
 static void voices_release(void)             /* PLAY stopped: the sustained voices let go, the tails ring out */
 {
     uint32_t j;
@@ -444,9 +533,8 @@ static void voices_release(void)             /* PLAY stopped: the sustained voic
         fm6_part_off(&F_KEYS, j);
         fm6_part_off(&F_MEL, j);
     }
-    for (j = 0; j < KS_NV; j++)
-        KS[j].rel = 1;
-    CH[0].rel = CH[1].rel = 1;
+    for (j = 0; j < UV_N; j++)
+        UV[j].rel = 1;
 }
 
 static struct { float acc; uint32_t st, ph; uint8_t was, mv; } sq;
@@ -489,36 +577,30 @@ static void step_fire(void)
     }
     if (bar == 0u && s == 0u) {              /* a new chord: four notes stacked in fourths, an open voicing */
         for (i = 0; i < 4u; i++)
-            fm6_part_on(&F_KEYS, i, 48 + key + scale_semis(kd + (int32_t)i * 3), 100);
+            part_on(0u, i, 48 + key + scale_semis(kd + (int32_t)i * 3), 100);
         hit(2);
     }
     if (bar == 1u && s == ns / 2u) {         /* the chord lets go halfway through bar 2: a gap for the others */
         for (i = 0; i < 4u; i++)
-            fm6_part_off(&F_KEYS, i);
+            part_off(0u, i);
     }
     if (bar == 2u && s == 0u) {              /* it comes back softer with one note moved a step, and goes again before the bar ends */
         for (i = 0; i < 3u; i++)
-            fm6_part_on(&F_KEYS, i, 48 + key + scale_semis(kd + (int32_t)i * 3), 75);
-        fm6_part_on(&F_KEYS, 3u, 48 + key + scale_semis(kd + 10), 75);
+            part_on(0u, i, 48 + key + scale_semis(kd + (int32_t)i * 3), 75);
+        part_on(0u, 3u, 48 + key + scale_semis(kd + 10), 75);
         hit(2);
     }
     if (bar == 2u && s == ns * 3u / 4u) {
         for (i = 0; i < 4u; i++)
-            fm6_part_off(&F_KEYS, i);
+            part_off(0u, i);
     }
     for (i = 0; MEL_EV[mt][i].bar != 255u; i++) {
         const qev_t *e = &MEL_EV[mt][i];
         if (e->bar == bar && e->step == s) {
             float secs = (float)e->len * 15.0f / tempo;
-            sq.mv ^= 1u;                     /* two voices take turns, so a note rings on under the next */
-            if (pval[3][2] < MEL_KS) {
-                ks_on(sq.mv, midi_hz(60 + key + scale_semis(d + e->rel)), (uint32_t)pval[3][2]);
-            } else if (pval[3][2] == MEL_CHIP) {
-                chip_on(midi_hz(60 + key + scale_semis(d + e->rel)));
-            } else {
-                fm6_part_on(&F_MEL, sq.mv, 60 + key + scale_semis(d + e->rel), 100);
-                fm6_part_off(&F_MEL, sq.mv ^ 1u);
-            }
+            part_off(1u, sq.mv & 3u);        /* the voice before this one is let go; four take turns, so a note rings on under the next */
+            sq.mv++;
+            part_on(1u, sq.mv & 3u, 60 + key + scale_semis(d + e->rel), 100);
             V.mhold = (uint32_t)(secs * QSR);
             hit(3);
         }
@@ -630,35 +712,24 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             fm6_chunk();
         if (V.mhold) {                                           /* the melodist's note is let go when it has been held its length */
             V.mhold--;
-            if (!V.mhold) {
-                fm6_part_off(&F_MEL, sq.mv);
-                KS[ks_last].rel = 1;
-                CH[chip_last & 1u].rel = 1;
-            }
+            if (!V.mhold)
+                part_off(1u, sq.mv & 3u);
         }
         kl = fm6_bl[i & 31u];
         kr = fm6_br[i & 31u];
         ml = fm6_ml[i & 31u];
         mr = fm6_mr[i & 31u];
-        if (pval[3][2] < MEL_KS) {                               /* the koto-like voice, two strings panned a little apart */
-            float k0 = ks_tick(0u, 0u), k1 = ks_tick(1u, 0u), k2 = ks_tick(2u, 0u), kk;
-            ks_rd += ((k0 * 0.8f + k1 * 0.4f + k2 * 0.6f) * KS_G - ks_rd) * 0.3f;   /* a last softening of the top: rounder */
-            ks_rd2 += ((k0 * 0.4f + k1 * 0.8f + k2 * 0.6f) * KS_G - ks_rd2) * 0.3f;
-            kk = (ks_rd + ks_rd2) * 0.5f;
-            if (pval[3][2] == 2) {                               /* LOFI: the rate dropped to a third and softened, like old tape or a cheap sampler */
-                if (ks_hc++ % 3u == 0u)
-                    ks_hold = kk;
-                ks_lp += (ks_hold - ks_lp) * 0.45f;
-                kk = ks_lp;
-            }
-            ml += pval[3][2] == 2 ? kk : ks_rd;
-            mr += pval[3][2] == 2 ? kk : ks_rd2;
-        } else if (pval[3][2] == MEL_CHIP) {                     /* the chip voice, its two voices panned a little apart */
-            float c0 = chip_tick(&CH[0], i), c1 = chip_tick(&CH[1], i);
-            ml += (c0 * 0.6f + c1 * 0.4f) * CHIP_G;
-            mr += (c0 * 0.4f + c1 * 0.6f) * CHIP_G;
+        {                                                        /* the pool voices: the keys' and the lead's */
+            float ul, ur;
+            sv_wob = fm_sinf(wob_ph * TWO_PI);                   /* a slow pitch wobble, 0.6 Hz */
+            wob_ph += 0.6f * (1.0f / QSR);
+            if (wob_ph >= 1.0f)
+                wob_ph -= 1.0f;
+            uv_mix(0u, i, &ul, &ur);
+            kl += ul; kr += ur;
+            uv_mix(1u, i, &ul, &ur);
+            ml += ul; mr += ur;
         }
-
         {                                                        /* the lead's delay */
             float fr;
             dl_step((ml + mr) * 0.5f, dl_t1, dl_t2);
@@ -714,9 +785,8 @@ void app_panic(void)
     sq_play = 0;
     V.kenv = V.renv = V.henv = V.genv = V.benv = 0.0f;
     V.bleft = V.mhold = 0;
-    for (j = 0; j < KS_NV; j++)
-        KS[j].live = 0;
-    CH[0].live = CH[1].live = 0;
+    for (j = 0; j < UV_N; j++)
+        UV[j].live = 0;
     for (j = 0; j < DL_N; j++)
         dly[j] = 0;
     dl_acc = dl_l0 = dl_l1 = dl_r0 = dl_r1 = dl_lp = 0.0f;

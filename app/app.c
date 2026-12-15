@@ -144,7 +144,7 @@ static void model_defaults(void)
     for (i = 0; i < 4u; i++) {
         pval[i][0] = TALK[i];
         pval[i][1] = LOOSE[i];
-        pval[i][2] = i == 2u ? 0 : i == 3u ? 0 : PARAMS[S_PLAYER][2].def;   /* keys: PAD, melodist: KOTO */
+        pval[i][2] = i == 2u ? 1 : i == 3u ? 0 : PARAMS[S_PLAYER][2].def;   /* keys: PAD (1), melodist: KOTO (0) */
         pval[i][3] = PARAMS[S_PLAYER][3].def;
     }
     scr = S_HOME;
@@ -315,10 +315,8 @@ static void vtext(uint32_t s, uint32_t i, char *b, int shortname)   /* a paramet
         text_cat(b, MODE_NAME[v]);
     else if (s == S_SETUP && i == 3u)
         text_cat(b, v ? "6/4" : "4/4");
-    else if (s == S_PLAYER && i == 2u && pl == 2u)
-        text_cat(b, "PAD");                  /* keys: Felucca's PAD, locked */
-    else if (s == S_PLAYER && i == 2u && pl == 3u)
-        text_cat(b, MEL_NAME[v % MEL_NVAR]); /* melodist: TINE EP and four variants */
+    else if (s == S_PLAYER && i == 2u && pl >= 2u)
+        text_cat(b, PRE_NAME[(uint32_t)v % NPRE]);   /* keys and melodist: TONE is one preset of the shared pool */
     else if (s == S_FORM && i < 2u)
         pad4_text(v, b);
     else if (s == S_FORM && i == 2u) {
@@ -490,10 +488,8 @@ static void knob_turn(uint32_t i, int32_t e)
     if (scr == S_FORM && i < 2u && (e >= 3 || e <= -3))
         step = e * 10;                       /* a fast turn: tens, so a seed can be set in a few turns */
     n = clamp((int32_t)*v + step, p->min, p->max);
-    if (scr == S_PLAYER && i == 2u && pl == 2u)
-        n = 0;                               /* keys: TONE is locked to PAD */
-    if (scr == S_PLAYER && i == 2u && pl == 3u)
-        n = clamp(n, 0, MEL_NVAR - 1);       /* melodist: TONE picks a TINE EP variant */
+    if (scr == S_PLAYER && i == 2u && pl >= 2u)
+        n = clamp(n, 0, NPRE - 1);           /* keys and melodist: TONE picks a preset from the shared pool */
     if (scr == S_FORM && i < 2u)
         seed_rolled = 0;                     /* a typed seed stays */
     *v = (int16_t)n;
