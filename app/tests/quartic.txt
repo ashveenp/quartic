@@ -125,3 +125,14 @@ wait 30
 expect screen 5
 expect store_writes 1
 shot q-save.png
+# ROOM at its extremes must stay inside its box (looked at in the shots)
+tap GLO
+turn K1 99
+turn K3 99
+turn K4 99
+wait 30
+expect val0 99
+shot q-room-max.png
+turn K1 -99
+wait 30
+shot q-room-small-thick.png

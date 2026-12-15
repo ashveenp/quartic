@@ -724,22 +724,30 @@ static void draw_home(void)
     draw_knobs();
 }
 
-static void draw_room(void)                  /* a room that grows with ROOM, four players in it */
+static void draw_room(void)                  /* a room that grows with ROOM, four players in it; it never leaves its box */
 {
     static const int8_t DX[4] = {-1, 1, -1, 1}, DY[4] = {-1, -1, 1, 1};
-    int32_t size = 30 + val[S_ROOM][0] * 100 / 99, cx = 120, cy = 128, i, r, g;
-    char t[24];
+    /* the box: x 20..220, y 41..191 (half-width 100, half-height 75), the listener under it, the knob strip below */
+    int32_t hw = 30 + val[S_ROOM][0] * 70 / 99, hh = hw * 3 / 4, cx = 120, cy = 116, i, g, t, iw, ih, rx, ry;
     draw_title("ROOM", SCR_SOON[S_ROOM]);
     g = 215 - val[S_ROOM][2] * 100 / 99;     /* MATTER: the walls grow thicker and softer (dimmer) the higher it goes */
-    qframe(cx - size, cy - size * 3 / 4, size * 2, size * 3 / 2, 2 + val[S_ROOM][2] * 18 / 99,
-           RGB((uint32_t)g, (uint32_t)g, (uint32_t)g + 6u));
-    r = 6 + val[S_ROOM][3] * size / 200;     /* ORBIT: the players spread from the middle */
+    t = 2 + val[S_ROOM][2] * 18 / 99;
+    if (t > hh - 12)                         /* thick walls take the room's inside, but never all of it */
+        t = hh - 12;
+    qframe(cx - hw, cy - hh, hw * 2, hh * 2, t, RGB((uint32_t)g, (uint32_t)g, (uint32_t)g + 6u));
+    iw = hw - t;
+    ih = hh - t;
+    rx = 6 + val[S_ROOM][3] * hw / 200;      /* ORBIT: the players spread from the middle, but stay inside the walls */
+    if (rx > iw - 7)
+        rx = iw - 7;
+    ry = rx * 3 / 4;
+    if (ry > ih - 7)
+        ry = ih - 7;
     for (i = 0; i < 4; i++) {
         int32_t d = 215 - val[S_ROOM][1] * 2;   /* DISTANCE: the further, the fainter */
-        qr(cx + DX[i] * r - 5, cy + DY[i] * r * 3 / 4 - 5, 10, 10, RGB((uint32_t)d, (uint32_t)d, (uint32_t)d));
+        qr(cx + DX[i] * rx - 5, cy + DY[i] * ry - 5, 10, 10, RGB((uint32_t)d, (uint32_t)d, (uint32_t)d));
     }
-    qr(cx - 3, cy + size * 3 / 4 + 12, 6, 6, Q_RED);   /* you, the listener */
-    (void)t;
+    qr(cx - 3, cy + hh + 6, 6, 6, Q_RED);    /* you, the listener */
     draw_knobs();
 }
 
