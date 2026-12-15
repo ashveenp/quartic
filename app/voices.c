@@ -334,6 +334,37 @@ static float ks_tick(uint32_t v, uint32_t tone)
 }
 
 static const float KS_G = 2.3f;                         /* the string voice's level, matched to the other lead sounds */
+/* a delay on the lead, to blend it into the room: the left echo is a dotted eighth note later, the right an eighth later
+ * (ping-pong feel), each repeat a little darker. The echoes are kept at an eighth of the sample rate (about 5.5 kHz), which is
+ * all the brightness they need and keeps the memory to 10 kB. */
+#define DL_N 5120
+#define DL_DEC 8u
+static int16_t dly[DL_N];
+static uint32_t dl_w, dl_c;
+static float dl_acc, dl_l0, dl_l1, dl_r0, dl_r1, dl_lp;
+static float dl_tap(float t)                                 /* the echo written t slots ago, between slots */
+{
+    int32_t i0 = (int32_t)t, a, b;
+    float f = t - (float)i0;
+    a = ((int32_t)dl_w - i0 + 2 * DL_N) % DL_N;
+    b = (a + DL_N - 1) % DL_N;
+    return ((float)dly[a] + ((float)dly[b] - (float)dly[a]) * f) * (1.0f / 8000.0f);
+}
+static void dl_step(float in, float t1, float t2)
+{
+    float v;
+    dl_acc += in;
+    if (++dl_c < DL_DEC)
+        return;
+    dl_c = 0;
+    dl_l0 = dl_l1; dl_l1 = dl_tap(t1);
+    dl_r0 = dl_r1; dl_r1 = dl_tap(t2);
+    dl_lp += (dl_l1 - dl_lp) * 0.6f;                         /* each repeat loses some top */
+    v = (dl_acc * (1.0f / (float)DL_DEC) + dl_lp * 0.45f) * 8000.0f;
+    dly[dl_w] = (int16_t)(v > 30000.0f ? 30000.0f : v < -30000.0f ? -30000.0f : v);
+    dl_w = (dl_w + 1u) % DL_N;
+    dl_acc = 0.0f;
+}
 static void voices_release(void)             /* PLAY stopped: the sustained voices let go, the tails ring out */
 {
     uint32_t j;
@@ -426,7 +457,7 @@ static void step_fire(void)
 }
 
 /* the mix: how loud each voice is when its LEVEL is full, and how much of it goes to the reverb */
-static const float VGAIN[4] = {1.95f, 1.50f, 0.55f, 1.00f};
+static const float VGAIN[4] = {1.95f, 1.50f, 0.55f, 0.50f};
 static const float VSEND[4] = {0.30f, 0.10f, 0.75f, 0.55f};
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
@@ -438,6 +469,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     float gain = (float)master_q12 / 4096.0f * 8300000.0f;   /* MASTER, read once a block */
     float lv[4], rr = (float)val[S_ROOM][0] / 99.0f, fb = 0.70f + 0.24f * rr, wet = 0.08f + 0.50f * rr;
     float steplen = QSR * 15.0f / (float)val[S_SETUP][2];
+    float dl_t1 = steplen * 3.0f / (float)DL_DEC, dl_t2 = steplen * 2.0f / (float)DL_DEC;
+    if (dl_t1 > (float)(DL_N - 8))
+        dl_t1 = (float)(DL_N - 8);
     midi_in();
     for (p = 0; p < 4u; p++) {
         float l = (float)pval[p][3] / 99.0f;
@@ -546,6 +580,14 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             mr += pval[3][2] == 2 ? kk : ks_rd2;
         }
 
+        {                                                        /* the lead's delay */
+            float fr;
+            dl_step((ml + mr) * 0.5f, dl_t1, dl_t2);
+            fr = (float)dl_c * (1.0f / (float)DL_DEC);
+            ml += (dl_l0 + (dl_l1 - dl_l0) * fr) * 0.55f;
+            mr += (dl_r0 + (dl_r1 - dl_r0) * fr) * 0.55f;
+        }
+
         outl = dr * lv[0] + ba * lv[1] + kl * lv[2] + ml * lv[3];
         outr = dr * lv[0] + ba * lv[1] + kr * lv[2] + mr * lv[3];
         send = dr * lv[0] * VSEND[0] + ba * lv[1] * VSEND[1] + (kl + kr) * 0.5f * lv[2] * VSEND[2] + (ml + mr) * 0.5f * lv[3] * VSEND[3] + tpl * 0.3f;
@@ -591,6 +633,9 @@ void app_panic(void)
     V.bleft = V.mhold = 0;
     for (j = 0; j < KS_NV; j++)
         KS[j].live = 0;
+    for (j = 0; j < DL_N; j++)
+        dly[j] = 0;
+    dl_acc = dl_l0 = dl_l1 = dl_r0 = dl_r1 = dl_lp = 0.0f;
     for (j = 0; j < FM6_NV; j++) {
         F_KEYS.n[j].live = F_MEL.n[j].live = 0;
         F_KEYS.gate[j] = F_MEL.gate[j] = 0;
