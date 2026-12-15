@@ -46,12 +46,14 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
 
 3. **Time (decided 2026-12-15).** Meters 4 and 6 first; odd meters (5, 7, 9) in a later milestone. Tempo is set on the setup screen, with a slight slow drift of a few BPM on top. Looseness differs by player: the drums keep a fairly steady grid (glitchy percussion needs one to be glitchy against), bass and keys sit slightly behind or ahead of it by different amounts, and the melodist is the loosest. The pulse can dissolve into free time (drums drop out for a bar or two) on the conductor's space and hush gestures, then re-form.
 
+4. **Harmony (decided 2026-12-15).** Modal and ambiguous, not chromatic. Modes to start: Dorian, Lydian, Aeolian, Phrygian. Keys play open voicings (3 or 4 notes, built from fourths and fifths, so they do not announce major or minor) and change only every several bars, often by one note moving a step. Bass mostly holds the root or a pedal tone. Ashveen picks the key and mode on the setup screen; the quartet generates the chord order, the melodist's phrases and the bass moves inside it. The conductor's build gesture may briefly borrow one note from outside the mode and then resolve it; nowhere else.
+
 ## Open questions for milestone 0
 
 1. ~~What does the human control?~~ Decided, see above.
 2. ~~Sound and the AGE idea~~ Decided, see above (the ROOM screen).
 3. ~~Time~~ Decided, see above.
-4. Harmony: how much is generated (scales, modes, chord movement)? Which tonal language: modal, ambiguous, chromatic?
+4. ~~Harmony~~ Decided, see above.
 5. Form: is there a shape over minutes (an arc of tension), or a continuous stream?
 6. Memory: what is saved (a seed, a set of player settings, a recorded performance)?
 7. How much of Pirogue's code (drum voices, mixing, effects) to port, given the GPL.
