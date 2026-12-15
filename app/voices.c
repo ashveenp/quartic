@@ -40,9 +40,9 @@ static const qev_t BASS_EV[2][10] = {   /* short plucks that land with the kick 
     {{0, 0, 0, 5}, {0, 10, 0, 3}, {1, 0, 0, 5}, {1, 10, 3, 3}, {2, 0, 0, 5}, {2, 10, -4, 3}, {3, 0, 0, 4}, {3, 10, 3, 2}, {255, 0, 0, 0}, {255, 0, 0, 0}},
     {{0, 0, 0, 8}, {0, 12, 0, 5}, {1, 0, 0, 8}, {1, 12, 3, 5}, {2, 0, 0, 8}, {2, 12, -4, 5}, {3, 0, 0, 6}, {3, 12, 3, 4}, {255, 0, 0, 0}, {255, 0, 0, 0}},
 };
-static const qev_t MEL_EV[2][9] = {   /* shorter notes than before, so the line speaks in the gaps and lets go */
-    {{0, 4, 3, 3}, {0, 10, 2, 3}, {1, 2, 0, 6}, {2, 6, 3, 2}, {2, 10, 6, 2}, {2, 14, 3, 2}, {3, 0, 2, 5}, {255, 0, 0, 0}, {255, 0, 0, 0}},
-    {{0, 6, 3, 4}, {0, 16, 2, 4}, {1, 4, 0, 8}, {2, 8, 3, 3}, {2, 14, 6, 3}, {2, 20, 3, 3}, {3, 0, 2, 8}, {255, 0, 0, 0}, {255, 0, 0, 0}},
+static const qev_t MEL_EV[2][11] = {   /* the lead answers the bass: it plays only in the gaps between the bass plucks (4/4: steps 6-9 and 14-15) */
+    {{0, 6, 3, 2}, {0, 8, 2, 2}, {0, 14, 0, 2}, {1, 6, 2, 2}, {1, 8, 6, 2}, {2, 6, 2, 2}, {2, 8, 3, 2}, {2, 14, 6, 2}, {3, 6, 2, 3}, {3, 14, 0, 2}, {255, 0, 0, 0}},
+    {{0, 9, 3, 2}, {0, 18, 2, 3}, {0, 21, 0, 2}, {1, 9, 2, 2}, {1, 19, 3, 3}, {2, 9, 6, 2}, {2, 18, 2, 2}, {2, 21, 3, 2}, {3, 8, 0, 3}, {3, 18, 2, 4}, {255, 0, 0, 0}},
 };
 static const int8_t CHORD_ROOT[4] = {0, 3, 0, 4};   /* the chord's root (a degree of the mode) in each 4-bar round */
 static const uint8_t SCALE[4][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 6, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10}, {0, 1, 3, 5, 7, 8, 10}};
@@ -81,8 +81,8 @@ static void hit(uint32_t p) { sq_hit[p]++; }
 /* ------------------------------------------------------------------- FM6 --- */
 /* Felucca's factory patches, by TONE (PLAYER K3 for KEYS and MELODIST): F1..F8 */
 /* the melodist's TONE: Felucca's TINE EP (Ashveen's pick of the eight) and four gentler variants of it */
-#define MEL_NVAR 5
-static const char *const MEL_NAME[MEL_NVAR] = {"TINE EP", "SOFT TINE", "MELLOW TINE", "LONG TINE", "DEEP TINE"};
+#define MEL_NVAR 6
+static const char *const MEL_NAME[MEL_NVAR] = {"TINE EP", "SOFT TINE", "MELLOW TINE", "LONG TINE", "DEEP TINE", "SOFT HIGH"};
 /* 128-byte packed record -> 155-byte voice (Felucca's eng_fm6.c fm6_unpack, fm6_max and fm6_sanitize, GPL-3.0-only) */
 static uint32_t fm6_max(uint32_t i)
 {
@@ -154,14 +154,14 @@ static const int32_t NO_DT[6] = {0, 0, 0, 0, 0, 0};
 static void mel_variant(uint8_t *p, uint32_t var)
 {
     uint32_t k, s;
-    int32_t drop = var == 1u ? 8 : var >= 2u ? 16 : 0;
+    int32_t drop = var == 1u || var == 5u ? 8 : var >= 2u ? 16 : 0;
     for (k = 0; k < 6u; k += 2u) {
         uint8_t *o = p + k * FP_OP;
         o[FP_OL] = (uint8_t)(o[FP_OL] > drop ? o[FP_OL] - drop : 0);
     }
     if (var == 2u)
         p[FP_FB] = 0;
-    if (var == 1u)
+    if (var == 1u || var == 5u)
         p[FP_FB] = (uint8_t)(p[FP_FB] > 2u ? 2u : p[FP_FB]);
     if (var == 3u)
         for (k = 1; k < 6u; k += 2u)
@@ -169,6 +169,8 @@ static void mel_variant(uint8_t *p, uint32_t var)
                 uint8_t *r = p + k * FP_OP + FP_R1 + s;
                 *r = (uint8_t)(*r / 2u);
             }
+    if (var == 5u)
+        p[FP_TRNSP] = (uint8_t)(p[FP_TRNSP] + 12u);   /* SOFT TINE, an octave higher */
     if (var == 4u)
         p[FP_TRNSP] = (uint8_t)(p[FP_TRNSP] > 12u ? p[FP_TRNSP] - 12u : 0u);
 }

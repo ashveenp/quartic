@@ -179,7 +179,7 @@ wait 15000
 tap HOME
 wait 100
 shot m2-home.png
-# TONE (PLAYER K3): keys are locked to PAD (always 0); the melodist picks TINE EP or one of four variants (0..4), starting on SOFT TINE (1)
+# TONE (PLAYER K3): keys are locked to PAD (always 0); the melodist picks TINE EP or one of five variants (0..5), starting on SOFT TINE (1)
 tap EDIT
 wait 30
 spin SELECT 2
@@ -195,10 +195,10 @@ expect player 3
 expect val2 1
 spin K3 9
 wait 30
-expect val2 4
+expect val2 5
 spin K3 -2
 wait 30
-expect val2 2
+expect val2 3
 spin K3 -9
 wait 30
 expect val2 0
