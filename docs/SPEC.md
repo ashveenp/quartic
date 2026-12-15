@@ -42,6 +42,8 @@ Each player has: a mood (sparse to busy), a role at the moment (lead, support, c
 
 1. **The human's role (decided 2026-12-15).** Conductor is primary: you steer the quartet with a few large gestures and never choose notes. Examples: more space (everyone thins out), build (tension rises slowly over a minute or two), melodist take it / step back, hush (a near-silent bar, only a pad or one bass note left). Rule-setter is secondary and lives on a setup screen visited before performing: key and mode, tempo range, seed. Ensemble member (you play the melodist on the keys) is parked for a later milestone, possibly as a mode where the melodist is muted and the keys play through to you.
 
+2. **Sound, and the four-knob rule (partly decided 2026-12-15).** No AGE, and no single big ROOM knob. Quartic has a ROOM screen, reached with the GLO button, that holds four parameters (reverb is one of them) describing the room the quartet plays in. General design principle, the quadratic archetype: every screen has exactly four knob parameters, one per knob K1 to K4. The four ROOM parameters are still to be confirmed (see the open list below).
+
 ## Open questions for milestone 0
 
 1. ~~What does the human control?~~ Decided, see above.
