@@ -24,4 +24,7 @@ Every ported file keeps its copyright header and is listed here.
 
 | File | From | Licence | Notes |
 | --- | --- | --- | --- |
-| `app/phys_dsp.c` | Felucca `firmware/src/phys_dsp.c` (commit f5b8b5d), by Leo Kuroshita and Hügelton Instruments, which ports DaisySP's physical models (Electrosmith, Emilie Gillet) to integer C | MIT (the file's own header, kept as it is) | Copied unchanged. Used by `app/voices.c` for the lead's and the pad's physical-model sounds. The preset settings in `voices.c` (KALIMBA, MARIMBA, BOWED METAL) are taken from Felucca's PHYS presets. |
+| `app/fm6_core.c` | Felucca `firmware/src/fm6_core.c` (commit f5b8b5d), by Leo Kuroshita and Hügelton Instruments: a C port of msfa (Google Inc. and Pascal Gauthier, from Dexed) in integer arithmetic | Apache-2.0 (the file's own header, kept as it is) | Copied unchanged. The six-operator FM synthesis that plays the keys and the melodist. |
+| `scripts/gen_fm6_patches.py`, `app/fm6_patches.h` | Felucca `tools/gen_fm6_patches.py` | GPL-3.0-only | The script is copied unchanged; the header is its output. The eight factory patches are Felucca's own (no factory ROM data of any instrument). |
+| `scripts/gen_fm6_tables.py`, `app/fm6_tables.h` | the FM6 tables and the sine from Felucca's `tools/gen_tables.py` and Felucca-Engines' `tools/gen_engine_tables.py` | GPL-3.0-only and MIT | A short script made from those; the header is its output (SINE, FM6_EXP2, FM6_DETUNE and the rest). |
+| `app/voices.c` (`fm6_max`, `fm6_unpack`) | Felucca `firmware/src/eng_fm6.c` | GPL-3.0-only | Two small functions copied into Quartic's own file, marked in a comment there. |
