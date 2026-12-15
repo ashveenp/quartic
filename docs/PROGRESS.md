@@ -31,6 +31,7 @@ Drums, bass, keys and melodist each make sound with fixed test patterns, and a s
 
 ## Ashveen must do by hand
 
-1. Make the repository public (GitHub: Settings, scroll to Danger Zone, Change visibility). The session cannot do this.
-2. Then switch on GitHub Pages (Settings, Pages, deploy from branch `gh-pages`, folder `/ (root)`), and run `./scripts/publish_emulator.sh` once so the branch exists.
-3. In the cloud environment: add `ashveenp/quartic` to its repositories if the settings offer it, and use `scripts/cloud_setup.sh` as the setup script (same tools as Pirogue). Keep `pkgman.jieliapp.com`, `jl-update.oss-cn-shenzhen.aliyuncs.com` and `gitee.com` in the allowed domains.
+Done: the repository is public and GitHub Pages is on (confirmed 2026-12-15; the emulator is used at https://ashveenp.github.io/quartic/emu/).
+
+1. In the cloud environment: add `ashveenp/quartic` to its repositories if the settings offer it, and paste `scripts/cloud_setup.sh` into the environment's setup script (same tools as Pirogue). The milestone 1 session had to run it by hand because the firmware tools were missing on the fresh machine. Keep `pkgman.jieliapp.com`, `jl-update.oss-cn-shenzhen.aliyuncs.com` and `gitee.com` in the allowed domains.
+2. Before any public release (not needed yet): check that the id prefix `FM-1_74` in `app/fm1.toml` is not used by another firmware on the firmware hub's list. Each firmware has an identity number the FM-1 and the update tools use to tell apps apart; ours is a guess.
