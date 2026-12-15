@@ -1,5 +1,5 @@
 #!/bin/bash
-# Quartic: install everything needed to build, test and publish on a fresh machine.
+# Pirogue and Quartic: install everything needed to build, test and publish on a fresh machine.
 # Paste this into the cloud environment's setup script. Safe to run twice: it skips what is already installed.
 #
 # Needs these hosts in the environment's allowed domains (besides GitHub and the package registries):
@@ -19,12 +19,11 @@ retry() {   # retry 5 times: these hosts drop connections
     return 1
 }
 
-# the repository: in the directory that holds the checkouts, or the current directory
-REPO=""
-for d in quartic ./ ..; do [ -f "$d/scripts/cloud_setup.sh" ] && REPO="$(cd "$d" && pwd)" && break; done
-if [ -n "$REPO" ]; then
-    (cd "$REPO" && retry git submodule update --init --recursive) || echo "cloud_setup: submodules not fetched" >&2
-fi
+# the repositories: every checkout in the directory that holds them, or the current directory
+for d in pirogue quartic ./ ..; do
+    [ -f "$d/scripts/cloud_setup.sh" ] || continue
+    (cd "$d" && retry git submodule update --init --recursive) || echo "cloud_setup: submodules not fetched in $d" >&2
+done
 
 # 1. JieLi's compiler toolchain, into ~/.jieli
 if [ ! -e "$HOME/.jieli/toolchain" ]; then
@@ -57,12 +56,13 @@ if [ -x "$HOME/emsdk/emsdk" ]; then
 fi
 
 # 5. environment for every later shell
-ENVFILE="$HOME/.quartic_env"
+ENVFILE="$HOME/.pirogue_env"
 cat > "$ENVFILE" <<EOF
 export JIELI_TOOLCHAIN="\$HOME/.jieli/toolchain"
 export AC79_SDK="\$HOME/fw-AC79_AIoT_SDK"
 [ -f "\$HOME/emsdk/emsdk_env.sh" ] && . "\$HOME/emsdk/emsdk_env.sh" >/dev/null 2>&1
 EOF
-grep -q quartic_env "$HOME/.bashrc" 2>/dev/null || echo '. "$HOME/.quartic_env"' >> "$HOME/.bashrc"
+cp "$ENVFILE" "$HOME/.quartic_env"     # Quartic's CLAUDE.md names this file; the contents are the same
+grep -q pirogue_env "$HOME/.bashrc" 2>/dev/null || echo '. "$HOME/.pirogue_env"' >> "$HOME/.bashrc"
 
 echo "cloud_setup: done"
